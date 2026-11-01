@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Shield } from "lucide-react";
+import { SiteNav } from "@/components/site-nav";
 import { getCurrentUser } from "@/lib/auth";
 
 // The header itself is static: only the admin link depends on the session, so
@@ -15,9 +16,12 @@ export function SiteHeader() {
           <Image src="/bal-logo.png" alt="Bornova Anadolu Lisesi" width={40} height={40} priority className="size-10 rounded-full object-contain" />
           <span className="whitespace-nowrap text-sm font-bold tracking-tight text-ink sm:text-xl">BAL Ödevler</span>
         </Link>
-        <Suspense fallback={<span className="size-9 shrink-0" aria-hidden="true" />}>
-          <AdminLink />
-        </Suspense>
+        <div className="flex items-center gap-1.5">
+          <SiteNav />
+          <Suspense fallback={<span className="size-9 shrink-0" aria-hidden="true" />}>
+            <AdminLink />
+          </Suspense>
+        </div>
       </div>
     </header>
   );

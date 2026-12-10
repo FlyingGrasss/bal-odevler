@@ -3,6 +3,7 @@ import { HomeworkAdminPanel } from "@/components/homework-admin-panel";
 import { Button } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/auth";
 import { getHomeworkAdminData } from "@/lib/homework-data";
+import { todayDateOnly } from "@/lib/homework-display";
 
 export const metadata = { title: "Yönetim", robots: { index: false, follow: false } };
 
@@ -24,6 +25,7 @@ export default function AdminPage() {
 async function AdminPageContent() {
   await requireAdmin();
   const data = await getHomeworkAdminData();
+  const today = todayDateOnly();
   return (
     <>
       <div className="mb-4 flex justify-end">
@@ -31,7 +33,7 @@ async function AdminPageContent() {
           <Button type="submit" variant="outline" size="sm">Çıkış yap</Button>
         </form>
       </div>
-      <HomeworkAdminPanel writers={data.writers} homework={data.homework} />
+      <HomeworkAdminPanel writers={data.writers} homework={data.homework} today={today} />
     </>
   );
 }

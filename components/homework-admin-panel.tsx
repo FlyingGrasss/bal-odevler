@@ -7,16 +7,17 @@ import Image from "next/image";
 import { toast } from "sonner";
 import { createHomework, createHomeworkWriter, deleteHomework, deleteHomeworkWriter, rotateHomeworkWriterKey, setHomeworkPast, setHomeworkWriterActive, updateHomework, updateHomeworkWriter } from "@/actions/homework";
 import { HOMEWORK_SUBJECT_LABELS, HOMEWORK_SUBJECT_OPTIONS } from "@/lib/constants";
-import { formatHomeworkDate } from "@/lib/homework-display";
+import { formatDateOnly, formatHomeworkDate } from "@/lib/homework-display";
 import type { HomeworkDto, HomeworkSubjectValue, HomeworkWriterKindValue, HomeworkWriterView } from "@/lib/homework-types";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
+import { HomeworkDueDatePicker } from "@/components/homework-due-date-picker";
 
 type AdminHomeworkWriter = HomeworkWriterView & { createdAt: string };
 type Credential = { writer: { id: string; name: string; kind: HomeworkWriterKindValue; fixedSubject: HomeworkSubjectValue | null }; loginUrl: string; qrDataUrl: string };
 
-export function HomeworkAdminPanel({ writers, homework }: { writers: AdminHomeworkWriter[]; homework: HomeworkDto[] }) {
-  return <div className="space-y-10"><WriterAccounts writers={writers} /><HomeworkOversight writers={writers} homework={homework} /></div>;
+export function HomeworkAdminPanel({ writers, homework, today }: { writers: AdminHomeworkWriter[]; homework: HomeworkDto[]; today: string }) {
+  return <div className="space-y-10"><WriterAccounts writers={writers} /><HomeworkOversight writers={writers} homework={homework} today={today} /></div>;
 }
 
 function WriterAccounts({ writers }: { writers: AdminHomeworkWriter[] }) {
@@ -45,7 +46,7 @@ function CredentialDialog({ credential, onOpenChange }: { credential: Credential
   return <Dialog open={Boolean(credential)} onOpenChange={onOpenChange}><DialogContent title="Yazar giriş kartı" description="Bu QR kodu ve bağlantıyı şimdi kaydedin. Pencere kapatılınca tekrar gösterilmez.">{credential ? <div className="space-y-4"><div className="flex justify-center rounded-2xl bg-white p-4"><Image src={credential.qrDataUrl} alt="Ödev yazarı giriş QR kodu" width={320} height={320} unoptimized className="size-64" /></div><div><p className="label">Giriş bağlantısı</p><a className="block break-all rounded-xl border border-line bg-paper-deep p-3 text-sm text-bal underline" href={credential.loginUrl}>{credential.loginUrl}</a></div><p className="text-xs leading-5 text-muted">Bağlantı ve QR kodu kapattıktan sonra güvenlik nedeniyle yeniden gösterilemez. Gerekirse anahtarı yenileyin.</p></div> : null}</DialogContent></Dialog>;
 }
 
-function HomeworkOversight({ writers, homework }: { writers: AdminHomeworkWriter[]; homework: HomeworkDto[] }) {
+function HomeworkOversight({ writers, homework, today }: { writers: AdminHomeworkWriter[]; homework: HomeworkDto[]; today: string }) {
   const router = useRouter();
   const [showPast, setShowPast] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -125,7 +126,7 @@ function HomeworkOversight({ writers, homework }: { writers: AdminHomeworkWriter
                   <span className="rounded-full bg-bal-soft px-2.5 py-1 text-[10px] font-black uppercase text-bal">
                     {HOMEWORK_SUBJECT_LABELS[item.subject]}
                   </span>
-                  <span className="text-xs font-bold text-muted">Teslim: {item.dueText || "belirtilmedi"}</span>
+                  <span className="text-xs font-bold text-muted">Teslim: {item.dueDate ? `${formatDateOnly(item.dueDate)}${item.dueText ? ` · ${item.dueText}` : ""}` : item.dueText || "belirtilmedi"}</span>
                   {item.isPast ? (
                     <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-700">Geçmiş</span>
                   ) : null}
@@ -165,24 +166,34 @@ function HomeworkOversight({ writers, homework }: { writers: AdminHomeworkWriter
         )}
       </div>
 
-      <AdminCreateHomeworkDialog writers={writers} open={createOpen} onOpenChange={setCreateOpen} onSaved={() => { setCreateOpen(false); router.refresh(); }} />
-      <AdminHomeworkEditDialog writers={writers} item={editItem} onClose={() => setEditItem(null)} onSaved={() => { setEditItem(null); router.refresh(); }} />
+      <AdminCreateHomeworkDialog key={createOpen ? "open" : "closed"} writers={writers} today={today} open={createOpen} onOpenChange={setCreateOpen} onSaved={() => { setCreateOpen(false); router.refresh(); }} />
+      <AdminHomeworkEditDialog key={editItem?.id ?? "closed"} writers={writers} item={editItem} today={today} onClose={() => setEditItem(null)} onSaved={() => { setEditItem(null); router.refresh(); }} />
       <ConfirmDialog open={Boolean(deleteItem)} onOpenChange={(open) => !open && setDeleteItem(null)} title="Ödevi sil" description="Bu ödev ve bağlı açıklaması kalıcı olarak kaldırılacak." confirmLabel="Ödevi Sil" pending={pending} onConfirm={remove} />
     </section>
   );
 }
 
-function AdminCreateHomeworkDialog({ writers, open, onOpenChange, onSaved }: { writers: AdminHomeworkWriter[]; open: boolean; onOpenChange: (open: boolean) => void; onSaved: () => void }) {
+function AdminCreateHomeworkDialog({ writers, today, open, onOpenChange, onSaved }: { writers: AdminHomeworkWriter[]; today: string; open: boolean; onOpenChange: (open: boolean) => void; onSaved: () => void }) {
   const [pending, startTransition] = useTransition();
+  const [writerId, setWriterId] = useState(writers[0]?.id ?? "");
+  const [subject, setSubject] = useState<HomeworkSubjectValue>(
+    writers[0]?.kind === "TEACHER" && writers[0].fixedSubject ? writers[0].fixedSubject : "MATEMATIK",
+  );
+
+  function changeWriter(id: string) {
+    setWriterId(id);
+    const writer = writers.find((candidate) => candidate.id === id);
+    if (writer?.kind === "TEACHER" && writer.fixedSubject) setSubject(writer.fixedSubject);
+  }
+
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const writerId = String(data.get("writerId") || "");
     const input = {
       title: String(data.get("title") || ""),
       description: String(data.get("description") || ""),
       notDoneStudents: String(data.get("notDoneStudents") || ""),
-      subject: String(data.get("subject") || "") as HomeworkSubjectValue,
+      subject,
       dueText: String(data.get("dueText") || ""),
       dueDate: String(data.get("dueDate") || ""),
       isPast: data.get("isPast") === "on",
@@ -203,7 +214,7 @@ function AdminCreateHomeworkDialog({ writers, open, onOpenChange, onSaved }: { w
           <div><label className="label">Başlık</label><input className="field" name="title" required minLength={2} maxLength={120} /></div>
           <div>
             <label className="label">Yazar / Paylaşan</label>
-            <select className="field" name="writerId" required>
+            <select className="field" name="writerId" required value={writerId} onChange={(event) => changeWriter(event.target.value)}>
               {writers.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name} ({w.kind === "TEACHER" ? HOMEWORK_SUBJECT_LABELS[w.fixedSubject!] : "Akıllı Tahta"})
@@ -213,14 +224,17 @@ function AdminCreateHomeworkDialog({ writers, open, onOpenChange, onSaved }: { w
           </div>
           <div>
             <label className="label">Ders</label>
-            <select className="field" name="subject" defaultValue="MATEMATIK">
+            <select className="field" name="subject" value={subject} onChange={(event) => setSubject(event.target.value as HomeworkSubjectValue)}>
               {HOMEWORK_SUBJECT_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
           </div>
-          <div><label className="label">Teslim <span className="font-normal text-muted">(isteğe bağlı)</span></label><input className="field" name="dueText" placeholder="Örn. ilk derse veya haftaya salı" maxLength={160} /></div>
-          <div><label className="label">Sıralama tarihi <span className="font-normal text-muted">(isteğe bağlı)</span></label><input className="field" name="dueDate" type="date" /></div>
+          <div><label className="label">Teslim notu <span className="font-normal text-muted">(isteğe bağlı)</span></label><input className="field" name="dueText" placeholder="Örn. derste kontrol edilecek" maxLength={160} /></div>
+          <div>
+            <label className="label">Teslim günü <span className="font-normal text-muted">(isteğe bağlı)</span></label>
+            <HomeworkDueDatePicker subject={subject} name="dueDate" today={today} />
+          </div>
           <div><label className="label">Açıklama <span className="font-normal text-muted">(isteğe bağlı)</span></label><textarea className="field min-h-24" name="description" maxLength={2000} /></div>
           <div><label className="label">Ödevi yapmayanlar <span className="font-normal text-muted">(isteğe bağlı)</span></label><textarea className="field min-h-24" name="notDoneStudents" placeholder="Örn: Kerem uygur, toprak doğan..." maxLength={5000} /></div>
           <div>
@@ -236,8 +250,10 @@ function AdminCreateHomeworkDialog({ writers, open, onOpenChange, onSaved }: { w
   );
 }
 
-function AdminHomeworkEditDialog({ writers, item, onClose, onSaved }: { writers: AdminHomeworkWriter[]; item: HomeworkDto | null; onClose: () => void; onSaved: () => void }) {
+function AdminHomeworkEditDialog({ writers, item, today, onClose, onSaved }: { writers: AdminHomeworkWriter[]; item: HomeworkDto | null; today: string; onClose: () => void; onSaved: () => void }) {
   const [pending, startTransition] = useTransition();
+  const [subject, setSubject] = useState<HomeworkSubjectValue>(item?.subject || "EDEBIYAT");
+
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!item) return;
@@ -248,7 +264,7 @@ function AdminHomeworkEditDialog({ writers, item, onClose, onSaved }: { writers:
         title: String(data.get("title") || ""),
         description: String(data.get("description") || ""),
         notDoneStudents: String(data.get("notDoneStudents") || ""),
-        subject: String(data.get("subject") || "") as HomeworkSubjectValue,
+        subject,
         dueText: String(data.get("dueText") || ""),
         dueDate: String(data.get("dueDate") || ""),
         isPast: data.get("isPast") === "on",
@@ -274,9 +290,17 @@ function AdminHomeworkEditDialog({ writers, item, onClose, onSaved }: { writers:
               ))}
             </select>
           </div>
-          <div><label className="label">Ders</label><select className="field" name="subject" defaultValue={item?.subject || "EDEBIYAT"}>{HOMEWORK_SUBJECT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>
-          <div><label className="label">Teslim <span className="font-normal text-muted">(isteğe bağlı)</span></label><input className="field" name="dueText" defaultValue={item?.dueText || ""} maxLength={160} /></div>
-          <div><label className="label">Sıralama tarihi <span className="font-normal text-muted">(isteğe bağlı)</span></label><input className="field" name="dueDate" type="date" defaultValue={item?.dueDate || ""} /></div>
+          <div>
+            <label className="label">Ders</label>
+            <select className="field" name="subject" value={subject} onChange={(event) => setSubject(event.target.value as HomeworkSubjectValue)}>
+              {HOMEWORK_SUBJECT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </div>
+          <div><label className="label">Teslim notu <span className="font-normal text-muted">(isteğe bağlı)</span></label><input className="field" name="dueText" defaultValue={item?.dueText || ""} maxLength={160} /></div>
+          <div>
+            <label className="label">Teslim günü <span className="font-normal text-muted">(isteğe bağlı)</span></label>
+            <HomeworkDueDatePicker subject={subject} name="dueDate" defaultValue={item?.dueDate || ""} today={today} />
+          </div>
           <div><label className="label">Açıklama <span className="font-normal text-muted">(isteğe bağlı)</span></label><textarea className="field min-h-24" name="description" defaultValue={item?.description || ""} maxLength={2000} /></div>
           <div><label className="label">Ödevi yapmayanlar <span className="font-normal text-muted">(isteğe bağlı)</span></label><textarea className="field min-h-24" name="notDoneStudents" defaultValue={item?.notDoneStudents || ""} maxLength={5000} /></div>
           <div>

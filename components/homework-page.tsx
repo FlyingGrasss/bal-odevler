@@ -7,10 +7,12 @@ import { toast } from "sonner";
 import { createHomework, deleteHomework, logoutHomeworkWriter, setHomeworkPast, updateHomework } from "@/actions/homework";
 import { COMPLETED_HOMEWORK_COOKIE, COMPLETED_HOMEWORK_COOKIE_MAX_AGE, HOMEWORK_SUBJECT_LABELS, HOMEWORK_SUBJECT_OPTIONS } from "@/lib/constants";
 import { encodeCompletedIds, toggleCompletedId } from "@/lib/homework-completed";
-import { getHomeworkDateStatus } from "@/lib/homework-display";
+import { formatDateOnly, formatLongDateOnly, getHomeworkDateStatus } from "@/lib/homework-display";
 import type { HomeworkDto, HomeworkSubjectValue, HomeworkWriterView } from "@/lib/homework-types";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
+import { HomeworkCalendar } from "@/components/homework-calendar";
+import { HomeworkDueDatePicker } from "@/components/homework-due-date-picker";
 
 const SUBJECT_ICONS: Record<HomeworkSubjectValue, LucideIcon> = {
   EDEBIYAT: BookOpen,
@@ -62,9 +64,10 @@ function useLegacyCompletedMigration(serverCompletedIds: readonly string[], adop
   }, [serverCompletedIds, adopt]);
 }
 
-export function HomeworkPublicPage({ homework, initialCompletedIds }: { homework: HomeworkDto[]; initialCompletedIds: string[] }) {
+export function HomeworkPublicPage({ homework, initialCompletedIds, today }: { homework: HomeworkDto[]; initialCompletedIds: string[]; today: string }) {
   const [showPast, setShowPast] = useState(false);
   const [hideCompleted, setHideCompleted] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [markedIds, setMarkedIds] = useState(initialCompletedIds);
 
   useLegacyCompletedMigration(initialCompletedIds, setMarkedIds);
@@ -98,6 +101,14 @@ export function HomeworkPublicPage({ homework, initialCompletedIds }: { homework
   const displayedItems = hideCompleted
     ? sourceItems.filter((item) => !completedSet.has(item.id))
     : sourceItems;
+  const visibleItems = selectedDate
+    ? displayedItems.filter((item) => item.dueDate === selectedDate)
+    : displayedItems;
+  const sectionTitle = selectedDate
+    ? `${formatLongDateOnly(selectedDate)} ödevleri`
+    : showPast
+      ? "Geçmiş ödevler"
+      : "Güncel ödevler";
 
   return (
     <div className="space-y-6">
@@ -125,14 +136,20 @@ export function HomeworkPublicPage({ homework, initialCompletedIds }: { homework
           <div className="flex rounded-xl border border-line bg-paper-deep p-1 text-xs font-black">
             <button
               type="button"
-              onClick={() => setShowPast(false)}
+              onClick={() => {
+                setShowPast(false);
+                setSelectedDate(null);
+              }}
               className={`rounded-lg px-4 py-2 transition ${!showPast ? "bg-white text-bal shadow-sm" : "text-muted hover:text-ink"}`}
             >
               Güncel ({activeHomework.length})
             </button>
             <button
               type="button"
-              onClick={() => setShowPast(true)}
+              onClick={() => {
+                setShowPast(true);
+                setSelectedDate(null);
+              }}
               className={`rounded-lg px-4 py-2 transition ${showPast ? "bg-white text-bal shadow-sm" : "text-muted hover:text-ink"}`}
             >
               Geçmiş ({pastHomework.length})
@@ -141,32 +158,63 @@ export function HomeworkPublicPage({ homework, initialCompletedIds }: { homework
         </div>
       </div>
 
-      <div className="grid gap-4">
-        {displayedItems.length ? (
-          displayedItems.map((item) => (
-            <HomeworkCard
-              key={item.id}
-              item={item}
-              completed={completedSet.has(item.id)}
-              onToggleComplete={() => toggleCompleted(item.id)}
-            />
-          ))
-        ) : (
-          <div className="paper-card p-8 text-center text-sm text-muted">
-            {showPast ? "Henüz geçmiş ödev yok." : "Henüz güncel ödev yok."}
+      <HomeworkCalendar
+        homework={sourceItems}
+        today={today}
+        selectedDate={selectedDate}
+        onSelectDate={setSelectedDate}
+        completedSet={completedSet}
+        hideCompleted={hideCompleted}
+      />
+
+      <section aria-labelledby="odev-listesi-baslik" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 id="odev-listesi-baslik" className="text-2xl font-black tracking-tight">{sectionTitle}</h2>
+            <p className="mt-1 text-sm text-muted">
+              {selectedDate
+                ? "Takvimde seçtiğin günün ödevleri."
+                : showPast
+                  ? "Tamamlanmış ve geçmiş ödev arşivi."
+                  : "Derslere göre güncel ödevler."}
+            </p>
           </div>
-        )}
-      </div>
+          {selectedDate ? (
+            <Button variant="outline" size="sm" onClick={() => setSelectedDate(null)}>
+              Tüm ödevleri göster
+            </Button>
+          ) : null}
+        </div>
+        <div id="odev-listesi" className="grid gap-4">
+          {visibleItems.length ? (
+            visibleItems.map((item) => (
+              <HomeworkCard
+                key={item.id}
+                item={item}
+                completed={completedSet.has(item.id)}
+                onToggleComplete={() => toggleCompleted(item.id)}
+              />
+            ))
+          ) : (
+            <div className="paper-card p-8 text-center text-sm text-muted">
+              {selectedDate
+                ? "Bu gün için ödev yok."
+                : showPast
+                  ? "Henüz geçmiş ödev yok."
+                  : "Henüz güncel ödev yok."}
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }
 
-export function HomeworkWriterDashboard({ writer, homework }: { writer: HomeworkWriterView; homework: HomeworkDto[] }) {
+export function HomeworkWriterDashboard({ writer, homework, today }: { writer: HomeworkWriterView; homework: HomeworkDto[]; today: string }) {
   const router = useRouter();
   const [editItem, setEditItem] = useState<HomeworkDto | null>(null);
   const [deleteItem, setDeleteItem] = useState<HomeworkDto | null>(null);
   const [pending, startTransition] = useTransition();
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
   const currentHomework = useMemo(() => homework.filter((item) => !item.isPast && (!item.dueDate || item.dueDate >= today)).sort((left, right) => (left.dueDate || "9999-12-31").localeCompare(right.dueDate || "9999-12-31")), [homework, today]);
   const pastHomework = useMemo(() => homework.filter((item) => item.isPast || (item.dueDate && item.dueDate < today)).sort((left, right) => (right.dueDate || "").localeCompare(left.dueDate || "") || right.updatedAt.localeCompare(left.updatedAt)), [homework, today]);
 
@@ -213,7 +261,7 @@ export function HomeworkWriterDashboard({ writer, homework }: { writer: Homework
             <p className="mt-3 text-sm font-bold text-white/70">{subjectLabel} · {homework.length} paylaşım</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <HomeworkEditorDialog writer={writer} onSaved={() => router.refresh()} />
+            <HomeworkEditorDialog key="new" writer={writer} today={today} onSaved={() => router.refresh()} />
             <Button variant="outline" size="sm" onClick={logout} disabled={pending} className="border-white/25 bg-white/10 text-white hover:border-white/40 hover:bg-white/15">Çıkış</Button>
           </div>
         </div>
@@ -222,7 +270,7 @@ export function HomeworkWriterDashboard({ writer, homework }: { writer: Homework
       <HomeworkSection title="Güncel ödevler" description="Teslim tarihi en yakın olanlar üstte." items={currentHomework} onEdit={setEditItem} onDelete={setDeleteItem} onTogglePast={togglePast} empty="Güncel ödev yok." />
       <HomeworkSection title="Geçmiş ödevler" description="Daha önce paylaştığın ödevler." items={pastHomework} onEdit={setEditItem} onDelete={setDeleteItem} onTogglePast={togglePast} empty="Henüz geçmiş ödev yok." />
 
-      <HomeworkEditorDialog showTrigger={false} writer={writer} item={editItem} open={Boolean(editItem)} onOpenChange={(open) => !open && setEditItem(null)} onSaved={() => { setEditItem(null); router.refresh(); }} />
+      <HomeworkEditorDialog key={editItem?.id ?? "closed"} showTrigger={false} writer={writer} item={editItem} today={today} open={Boolean(editItem)} onOpenChange={(open) => !open && setEditItem(null)} onSaved={() => { setEditItem(null); router.refresh(); }} />
       <ConfirmDialog open={Boolean(deleteItem)} onOpenChange={(open) => !open && setDeleteItem(null)} title="Ödevi sil" description="Bu ödev herkese açık listeden kalıcı olarak kaldırılacak." confirmLabel="Ödevi Sil" pending={pending} onConfirm={remove} />
     </div>
   );
@@ -230,6 +278,13 @@ export function HomeworkWriterDashboard({ writer, homework }: { writer: Homework
 
 function HomeworkSection({ title, description, items, onEdit, onDelete, onTogglePast, empty }: { title: string; description: string; items: HomeworkDto[]; onEdit: (item: HomeworkDto) => void; onDelete: (item: HomeworkDto) => void; onTogglePast?: (item: HomeworkDto) => void; empty: string }) {
   return <section><div className="mb-4"><h2 className="text-2xl font-black tracking-tight">{title}</h2><p className="mt-1 text-sm text-muted">{description}</p></div><div className="grid gap-4">{items.length ? items.map((item) => <HomeworkCard key={item.id} item={item} manage onEdit={() => onEdit(item)} onDelete={() => onDelete(item)} onTogglePast={onTogglePast} />) : <div className="rounded-2xl border border-dashed border-line p-6 text-sm text-muted">{empty}</div>}</div></section>;
+}
+
+function homeworkDueLabel(item: HomeworkDto) {
+  if (item.dueDate) {
+    return item.dueText ? `${formatDateOnly(item.dueDate)} · ${item.dueText}` : formatDateOnly(item.dueDate);
+  }
+  return item.dueText || "Tarih belirtilmedi";
 }
 
 function HomeworkCard({ item, manage = false, completed = false, onToggleComplete, onEdit, onDelete, onTogglePast }: { item: HomeworkDto; manage?: boolean; completed?: boolean; onToggleComplete?: () => void; onEdit?: () => void; onDelete?: () => void; onTogglePast?: (item: HomeworkDto) => void }) {
@@ -257,7 +312,7 @@ function HomeworkCard({ item, manage = false, completed = false, onToggleComplet
           <span className="min-w-0 truncate text-xs font-black text-muted">{HOMEWORK_SUBJECT_LABELS[item.subject]}</span>
           <span className="ml-auto flex max-w-[45%] shrink-0 items-center gap-1.5 text-xs font-bold text-muted">
             <CalendarDays size={14} aria-hidden="true" className="shrink-0" />
-            <span className="truncate">{item.dueText || "bilmem"}</span>
+            <span className="truncate">{homeworkDueLabel(item)}</span>
           </span>
         </div>
         <p className="mt-1.5 min-w-0 truncate pl-10 text-sm font-bold text-muted line-through">{item.title}</p>
@@ -318,18 +373,20 @@ function HomeworkCard({ item, manage = false, completed = false, onToggleComplet
         ) : manage && dateStatus ? (
           <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-black uppercase ${statusClass}`}>{statusLabel}</span>
         ) : null}
-        <span className="inline-flex min-w-0 items-center gap-2 font-black text-bal"><CalendarDays size={18} aria-hidden="true" className="shrink-0" />{item.dueText || "bilmem"}</span>
+        <span className="inline-flex min-w-0 items-center gap-2 font-black text-bal"><CalendarDays size={18} aria-hidden="true" className="shrink-0" />{homeworkDueLabel(item)}</span>
       </div>
       {!manage ? <p className="mt-2 min-w-0 break-words text-base text-muted">- {item.writer.name}</p> : null}
     </article>
   );
 }
 
-function HomeworkEditorDialog({ writer, item = null, open: controlledOpen, onOpenChange, onSaved, showTrigger = true }: { writer: HomeworkWriterView; item?: HomeworkDto | null; open?: boolean; onOpenChange?: (open: boolean) => void; onSaved: () => void; showTrigger?: boolean }) {
+function HomeworkEditorDialog({ writer, item = null, today, open: controlledOpen, onOpenChange, onSaved, showTrigger = true }: { writer: HomeworkWriterView; item?: HomeworkDto | null; today: string; open?: boolean; onOpenChange?: (open: boolean) => void; onSaved: () => void; showTrigger?: boolean }) {
   const [internalOpen, setInternalOpen] = useState(false);
+  const [subject, setSubject] = useState<HomeworkSubjectValue>(item?.subject || writer.fixedSubject || "EDEBIYAT");
   const [pending, startTransition] = useTransition();
   const open = controlledOpen ?? internalOpen;
   const setOpen = onOpenChange ?? setInternalOpen;
+
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -337,7 +394,7 @@ function HomeworkEditorDialog({ writer, item = null, open: controlledOpen, onOpe
       title: String(data.get("title") || ""),
       description: String(data.get("description") || ""),
       notDoneStudents: String(data.get("notDoneStudents") || ""),
-      subject: String(data.get("subject") || "") as HomeworkDto["subject"],
+      subject,
       dueText: String(data.get("dueText") || ""),
       dueDate: String(data.get("dueDate") || ""),
       isPast: data.get("isPast") === "on",
@@ -350,7 +407,6 @@ function HomeworkEditorDialog({ writer, item = null, open: controlledOpen, onOpe
       onSaved();
     });
   }
-  const subject = writer.kind === "TEACHER" ? writer.fixedSubject! : item?.subject || "EDEBIYAT";
   return (
     <>
       {showTrigger ? <Button size="lg" className="bg-white text-bal hover:bg-white/90" onClick={() => setOpen(true)}><Plus size={18} /> Yeni Ödev Ekle</Button> : null}
@@ -358,9 +414,21 @@ function HomeworkEditorDialog({ writer, item = null, open: controlledOpen, onOpe
         <DialogContent title={item ? "Ödevi düzenle" : "Yeni ödev ekle"} description="Başlık, ders ve teslim bilgisini girin.">
           <form onSubmit={submit} className="space-y-4">
             <div><label className="label">Başlık</label><input className="field" name="title" defaultValue={item?.title || ""} required minLength={2} maxLength={120} /></div>
-            <div><label className="label">Ders</label>{writer.kind === "TEACHER" ? <><input className="field bg-paper-deep" value={HOMEWORK_SUBJECT_LABELS[writer.fixedSubject!]} readOnly /><input type="hidden" name="subject" value={subject} /></> : <select className="field" name="subject" defaultValue={subject}>{HOMEWORK_SUBJECT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>}</div>
-            <div><label className="label">Teslim <span className="font-normal text-muted">(isteğe bağlı)</span></label><input className="field" name="dueText" placeholder="Örn. ilk derse veya pazartesiye" defaultValue={item?.dueText || ""} maxLength={160} /></div>
-            <div><label className="label">Sıralama tarihi <span className="font-normal text-muted">(isteğe bağlı)</span></label><input className="field" name="dueDate" type="date" defaultValue={item?.dueDate || ""} /></div>
+            <div>
+              <label className="label">Ders</label>
+              {writer.kind === "TEACHER" ? (
+                <input className="field bg-paper-deep" value={HOMEWORK_SUBJECT_LABELS[writer.fixedSubject!]} readOnly />
+              ) : (
+                <select className="field" name="subject" value={subject} onChange={(event) => setSubject(event.target.value as HomeworkSubjectValue)}>
+                  {HOMEWORK_SUBJECT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              )}
+            </div>
+            <div><label className="label">Teslim notu <span className="font-normal text-muted">(isteğe bağlı)</span></label><input className="field" name="dueText" placeholder="Örn. derste kontrol edilecek" defaultValue={item?.dueText || ""} maxLength={160} /></div>
+            <div>
+              <label className="label">Teslim günü <span className="font-normal text-muted">(isteğe bağlı)</span></label>
+              <HomeworkDueDatePicker subject={subject} name="dueDate" defaultValue={item?.dueDate || ""} today={today} />
+            </div>
             <div><label className="label">Açıklama <span className="font-normal text-muted">(isteğe bağlı)</span></label><textarea className="field min-h-28" name="description" defaultValue={item?.description || ""} maxLength={2000} /></div>
             <div><label className="label">Ödevi yapmayanlar <span className="font-normal text-muted">(isteğe bağlı)</span></label><textarea className="field min-h-24" name="notDoneStudents" placeholder="Örn: Kerem uygur, toprak doğan..." defaultValue={item?.notDoneStudents || ""} maxLength={5000} /></div>
             <div>

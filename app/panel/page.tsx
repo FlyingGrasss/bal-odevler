@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { HomeworkWriterDashboard } from "@/components/homework-page";
 import { getCurrentHomeworkWriter } from "@/lib/homework-auth";
 import { getHomeworkWriterPageData } from "@/lib/homework-data";
+import { todayDateOnly } from "@/lib/homework-display";
 
 export const metadata = { title: "Ödev paneli", robots: { index: false, follow: false } };
 
@@ -14,5 +15,6 @@ async function HomeworkPanelContent() {
   const writer = await getCurrentHomeworkWriter();
   if (!writer) redirect("/login");
   const data = await getHomeworkWriterPageData();
-  return <div className="container-shell py-10 sm:py-14"><HomeworkWriterDashboard writer={writer} homework={data.homework} /></div>;
+  const today = todayDateOnly();
+  return <div className="container-shell py-10 sm:py-14"><HomeworkWriterDashboard writer={writer} homework={data.homework} today={today} /></div>;
 }

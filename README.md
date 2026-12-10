@@ -40,6 +40,8 @@ pnpm prisma migrate dev --name <aciklama>
 ## Özellikler
 
 - Öğrenciler güncel ve geçmiş ödevleri giriş yapmadan okur.
+- Ana sayfadaki aylık takvim ödevleri teslim günlerine göre gösterir; bugün vurgulanır, bir güne tıklanınca o günün ödevleri listelenir. Aylar arasında gezinilebilir.
+- Ödev eklerken teslim günü takvimden seçilir; 11-C ders programındaki günler seçilen derse göre işaretlenir (`lib/schedule.ts`).
 - Her kartın solundaki kutu ile ödev "tamamlandı" olarak işaretlenir; işaretlenen ödev yerinde daralır ve daha az yer kaplama şekilde gösterilir. İşaretler `bal-odevler-tamamlanan` çerezinde saklanır; sunucu bu çerezi okuyup kartları ilk boyamada zaten daralmış halde ürettiği için sayfa yüklendiğinde düzen kaymaz. Çerez dolmaya yakınsa en eski işaretler atılır.
 - "Tamamlananları gizle" düğmesi işaretlenen ödevleri gizler.
 - Öğretmen ve akıllı tahta yazarları QR anahtarıyla `/login` üzerinden giriş yapar ve `/panel` üzerinden ödev paylaşır.

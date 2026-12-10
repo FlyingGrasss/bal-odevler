@@ -69,6 +69,7 @@ describe("homework credential boundaries", () => {
 
   it("keeps date-only homework on the Istanbul calendar date", () => {
     const date = dateOnlyToDate("2026-10-04");
+    expect(date?.toISOString()).toBe("2026-10-04T00:00:00.000Z");
     expect(formatHomeworkDate(date!)).toContain("4 Ekim 2026");
     expect(getHomeworkDateStatus("2026-10-03", false, new Date("2026-10-04T12:00:00Z"))).toBe("overdue");
     expect(getHomeworkDateStatus("2026-10-04", false, new Date("2026-10-04T12:00:00Z"))).toBe("today");

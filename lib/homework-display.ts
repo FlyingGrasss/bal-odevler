@@ -1,6 +1,8 @@
 export function dateOnlyToDate(value: string) {
   if (!value) return null;
-  return new Date(`${value}T00:00:00+03:00`);
+  // A date-only value must stay on the same calendar date when Postgres stores
+  // it in a @db.Date column. Using a local offset here shifted it one day back.
+  return new Date(`${value}T00:00:00Z`);
 }
 
 export function todayDateOnly(now = new Date()) {

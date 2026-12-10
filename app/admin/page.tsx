@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import { HomeworkAdminPanel } from "@/components/homework-admin-panel";
 import { Button } from "@/components/ui/button";
-import { requireAdmin } from "@/lib/auth";
 import { getHomeworkAdminData } from "@/lib/homework-data";
 import { todayDateOnly } from "@/lib/homework-display";
 
@@ -13,7 +12,7 @@ export default function AdminPage() {
       <div className="mb-7">
         <p className="eyebrow">Yönetim</p>
         <h1 className="section-title mt-2 text-4xl">BAL Ödevler yönetimi</h1>
-        <p className="mt-3 text-muted">Ödev yazarlarını oluşturun, anahtarlarını yönetin ve paylaşımları denetleyin.</p>
+        <p className="mt-3 text-muted">Sınıf ödevlerini ve paylaşımları yönetin.</p>
       </div>
       <Suspense fallback={<AdminLoadingShell />}>
         <AdminPageContent />
@@ -23,7 +22,6 @@ export default function AdminPage() {
 }
 
 async function AdminPageContent() {
-  await requireAdmin();
   const data = await getHomeworkAdminData();
   const today = todayDateOnly();
   return (
@@ -33,7 +31,14 @@ async function AdminPageContent() {
           <Button type="submit" variant="outline" size="sm">Çıkış yap</Button>
         </form>
       </div>
-      <HomeworkAdminPanel writers={data.writers} homework={data.homework} today={today} />
+      <HomeworkAdminPanel
+        isAdmin={data.isAdmin}
+        classes={data.classes}
+        writers={data.writers}
+        homework={data.homework}
+        representatives={data.representatives}
+        today={today}
+      />
     </>
   );
 }

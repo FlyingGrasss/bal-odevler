@@ -25,9 +25,20 @@ export function homeworkWriterCookieOptions() {
   };
 }
 
-function toWriterDto(writer: { id: string; name: string; kind: "TEACHER" | "SMART_BOARD"; fixedSubject: HomeworkWriterDto["fixedSubject"]; isActive: boolean; lastLoginAt: Date | null }): HomeworkWriterDto {
+function toWriterDto(writer: {
+  id: string;
+  name: string;
+  kind: "TEACHER" | "SMART_BOARD";
+  fixedSubject: HomeworkWriterDto["fixedSubject"];
+  isActive: boolean;
+  lastLoginAt: Date | null;
+  class: { id: string; name: string; slug: string };
+}): HomeworkWriterDto {
   return {
     id: writer.id,
+    classId: writer.class.id,
+    className: writer.class.name,
+    classSlug: writer.class.slug,
     name: writer.name,
     kind: writer.kind,
     fixedSubject: writer.fixedSubject,
@@ -41,7 +52,7 @@ export const getCurrentHomeworkWriter = cache(async (): Promise<HomeworkWriterDt
   if (!token) return null;
   const session = await db.homeworkWriterSession.findUnique({
     where: { tokenHash: hashHomeworkToken(token) },
-    include: { writer: true },
+    include: { writer: { include: { class: { select: { id: true, name: true, slug: true } } } } },
   });
   if (!session) return null;
   if (!session.writer.isActive) {
@@ -58,7 +69,7 @@ export const getCurrentHomeworkWriter = cache(async (): Promise<HomeworkWriterDt
 
 export async function getHomeworkAuth() {
   const [writer, user] = await Promise.all([getCurrentHomeworkWriter(), getCurrentUser()]);
-  return { writer, isAdmin: Boolean(user?.isAdmin), adminUserId: user?.isAdmin ? user.id : null };
+  return { writer, user, isAdmin: Boolean(user?.isAdmin), adminUserId: user?.isAdmin ? user.id : null };
 }
 
 export function getRequestIp(requestHeaders: Headers) {

@@ -15,22 +15,24 @@ import {
 } from "@/lib/homework-display";
 import type { HomeworkSubjectValue } from "@/lib/homework-types";
 import {
-  CLASS_NAME,
-  SCHEDULE_UPDATED,
+  CLASS_SCHEDULE_UPDATED,
   WEEKDAY_SHORT,
   formatScheduleSlot,
   getSubjectSchedule,
+  hasClassSchedule,
 } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 
 type Props = {
   subject: HomeworkSubjectValue;
+  classSlug: string;
+  className: string;
   name: string;
   defaultValue?: string | null;
   today?: string;
 };
 
-export function HomeworkDueDatePicker({ subject, name, defaultValue = "", today = todayDateOnly() }: Props) {
+export function HomeworkDueDatePicker({ subject, classSlug, className, name, defaultValue = "", today = todayDateOnly() }: Props) {
   const groupId = useId();
   const initialValue = defaultValue || "";
   const [value, setValue] = useState(initialValue);
@@ -38,16 +40,17 @@ export function HomeworkDueDatePicker({ subject, name, defaultValue = "", today 
 
   const scheduleByDay = useMemo(() => {
     const map = new Map<number, ReturnType<typeof getSubjectSchedule>[number]>();
-    for (const slot of getSubjectSchedule(subject)) map.set(slot.day, slot);
+    for (const slot of getSubjectSchedule(subject, classSlug)) map.set(slot.day, slot);
     return map;
-  }, [subject]);
+  }, [subject, classSlug]);
 
   const days = useMemo(
     () => buildMonthGrid(visibleMonth.year, visibleMonth.month),
     [visibleMonth],
   );
 
-  const slots = getSubjectSchedule(subject);
+  const slots = getSubjectSchedule(subject, classSlug);
+  const scheduleDate = CLASS_SCHEDULE_UPDATED[classSlug];
 
   return (
     <div className="rounded-2xl border border-line bg-paper p-3">
@@ -154,9 +157,11 @@ export function HomeworkDueDatePicker({ subject, name, defaultValue = "", today 
       <p className="mt-2 text-[11px] leading-5 text-muted">
         <span className="font-black text-ink">{HOMEWORK_SUBJECT_LABELS[subject]}</span>
         {" · "}
-        {CLASS_NAME} programı: {slots.length ? slots.map(formatScheduleSlot).join(" · ") : "bu ders programda yok"}
+        {hasClassSchedule(classSlug)
+          ? `${className} programı: ${slots.length ? slots.map(formatScheduleSlot).join(" · ") : "bu ders programda yok"}`
+          : `${className} için ders programı henüz eklenmedi.`}
       </p>
-      <p className="mt-0.5 text-[10px] leading-4 text-muted">Program tarihi: {SCHEDULE_UPDATED}</p>
+      {scheduleDate ? <p className="mt-0.5 text-[10px] leading-4 text-muted">Program tarihi: {scheduleDate}</p> : null}
 
       <input type="hidden" name={name} value={value} />
     </div>

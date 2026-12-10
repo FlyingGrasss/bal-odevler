@@ -32,24 +32,21 @@ type Props = {
   today: string;
   selectedDate: string | null;
   onSelectDate: (date: string | null) => void;
-  completedSet: ReadonlySet<string>;
-  hideCompleted: boolean;
 };
 
-export function HomeworkCalendar({ homework, today, selectedDate, onSelectDate, completedSet, hideCompleted }: Props) {
+export function HomeworkCalendar({ homework, today, selectedDate, onSelectDate }: Props) {
   const [visibleMonth, setVisibleMonth] = useState(() => monthOfDateOnly(today));
 
   const itemsByDate = useMemo(() => {
     const map = new Map<string, HomeworkDto[]>();
     for (const item of homework) {
       if (!item.dueDate) continue;
-      if (hideCompleted && completedSet.has(item.id)) continue;
       const items = map.get(item.dueDate);
       if (items) items.push(item);
       else map.set(item.dueDate, [item]);
     }
     return map;
-  }, [homework, hideCompleted, completedSet]);
+  }, [homework]);
 
   const days = useMemo(
     () => buildMonthGrid(visibleMonth.year, visibleMonth.month),
@@ -61,9 +58,7 @@ export function HomeworkCalendar({ homework, today, selectedDate, onSelectDate, 
     if (dayMonth.year !== visibleMonth.year || dayMonth.month !== visibleMonth.month) return total;
     return total + (itemsByDate.get(date)?.length ?? 0);
   }, 0);
-  const undatedCount = homework.filter(
-    (item) => !item.dueDate && !(hideCompleted && completedSet.has(item.id)),
-  ).length;
+  const undatedCount = homework.filter((item) => !item.dueDate).length;
 
   return (
     <section aria-label="Ödev takvimi" className="paper-card p-4 sm:p-6">

@@ -4,7 +4,6 @@ import { SESSION_COOKIE } from "../lib/constants";
 import { createSessionToken } from "../lib/session-token";
 import { homeworkInputSchema, homeworkWriterInputSchema } from "../lib/validation";
 import { dateOnlyToDate, formatHomeworkDate, getHomeworkDateStatus } from "../lib/homework-display";
-import { COMPLETED_ID_LIMIT, encodeCompletedIds, parseCompletedIds, toggleCompletedId } from "../lib/homework-completed";
 import { createHomeworkToken, hashHomeworkToken, hashesMatch } from "../lib/homework-security";
 
 describe("homework validation", () => {
@@ -16,44 +15,18 @@ describe("homework validation", () => {
     expect(homeworkInputSchema.safeParse({ ...base, dueDate: "2026-10-04T12:00:00" }).success).toBe(false);
   });
 
-  it("accepts optional notDoneStudents text", () => {
-    expect(homeworkInputSchema.safeParse({ ...base, notDoneStudents: "Kerem uygur\ntoprak doğan" }).success).toBe(true);
-    expect(homeworkInputSchema.safeParse({ ...base, notDoneStudents: "a".repeat(5001) }).success).toBe(false);
+  it("accepts optional description text", () => {
+    expect(homeworkInputSchema.safeParse({ ...base, description: "Kerem uygur\ntoprak doğan" }).success).toBe(true);
+    expect(homeworkInputSchema.safeParse({ ...base, description: "a".repeat(2001) }).success).toBe(false);
   });
 
   it("requires fixed subjects only for teacher writers", () => {
-    expect(homeworkWriterInputSchema.safeParse({ name: "Matematik Öğretmeni", kind: "TEACHER", fixedSubject: "MATEMATIK" }).success).toBe(true);
-    expect(homeworkWriterInputSchema.safeParse({ name: "Akıllı Tahta", kind: "SMART_BOARD", fixedSubject: null }).success).toBe(true);
-    expect(homeworkWriterInputSchema.safeParse({ name: "Öğretmen", kind: "TEACHER", fixedSubject: null }).success).toBe(false);
-    expect(homeworkWriterInputSchema.safeParse({ name: "Tahta", kind: "SMART_BOARD", fixedSubject: "FIZIK" }).success).toBe(false);
-  });
-});
-
-describe("completed homework cookie", () => {
-  it("round-trips ids through the cookie encoding", () => {
-    const ids = ["a1", "b2", "c3"];
-    expect(parseCompletedIds(encodeCompletedIds(ids))).toEqual(ids);
-  });
-
-  it("treats missing, malformed and non-string values as no completions", () => {
-    expect(parseCompletedIds(undefined)).toEqual([]);
-    expect(parseCompletedIds("")).toEqual([]);
-    expect(parseCompletedIds("not-json")).toEqual([]);
-    expect(parseCompletedIds(encodeURIComponent('{"id":"a1"}'))).toEqual([]);
-    expect(parseCompletedIds(encodeURIComponent('["a1",7,null]'))).toEqual(["a1"]);
-  });
-
-  it("keeps the cookie inside the browser size budget by dropping the oldest ids", () => {
-    const ids = Array.from({ length: COMPLETED_ID_LIMIT + 25 }, (_, index) => `id-${index}`);
-    const stored = parseCompletedIds(encodeCompletedIds(ids));
-    expect(stored).toHaveLength(COMPLETED_ID_LIMIT);
-    expect(stored.at(-1)).toBe("id-" + (ids.length - 1));
-  });
-
-  it("toggles a single id without duplicating or losing the others", () => {
-    expect(toggleCompletedId(["a", "b"], "c")).toEqual(["a", "b", "c"]);
-    expect(toggleCompletedId(["a", "b", "c"], "b")).toEqual(["a", "c"]);
-    expect(toggleCompletedId([], "a")).toEqual(["a"]);
+    const classId = "cl_11c_default";
+    expect(homeworkWriterInputSchema.safeParse({ classId, name: "Matematik Öğretmeni", kind: "TEACHER", fixedSubject: "MATEMATIK" }).success).toBe(true);
+    expect(homeworkWriterInputSchema.safeParse({ classId, name: "Akıllı Tahta", kind: "SMART_BOARD", fixedSubject: null }).success).toBe(true);
+    expect(homeworkWriterInputSchema.safeParse({ classId, name: "Öğretmen", kind: "TEACHER", fixedSubject: null }).success).toBe(false);
+    expect(homeworkWriterInputSchema.safeParse({ classId, name: "Tahta", kind: "SMART_BOARD", fixedSubject: "FIZIK" }).success).toBe(false);
+    expect(homeworkWriterInputSchema.safeParse({ name: "Sınıfsız", kind: "SMART_BOARD", fixedSubject: null }).success).toBe(false);
   });
 });
 

@@ -54,6 +54,8 @@ model User {
 
 model HomeworkWriter {
   id           String             @id @default(cuid())
+  classId      String
+  class        Class              @relation(fields: [classId], references: [id], onDelete: Restrict)
   name         String
   kind         HomeworkWriterKind
   fixedSubject HomeworkSubject?
@@ -66,6 +68,7 @@ model HomeworkWriter {
   sessions HomeworkWriterSession[]
   homework Homework[]
 
+  @@index([classId, kind])
   @@index([kind, fixedSubject])
   @@map("homework_writers")
   @@schema("balnotes")
@@ -88,18 +91,20 @@ model HomeworkWriterSession {
 
 model Homework {
   id          String         @id @default(cuid())
+  classId     String
+  class       Class          @relation(fields: [classId], references: [id], onDelete: Restrict)
   writerId    String
   writer      HomeworkWriter @relation(fields: [writerId], references: [id], onDelete: Cascade)
   subject     HomeworkSubject
   title       String
   description String?        @db.Text
-  notDoneStudents String?    @db.Text
   dueText     String
   dueDate     DateTime?      @db.Date
   isPast      Boolean        @default(false)
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 
+  @@index([classId, isPast, dueDate, subject])
   @@index([isPast, dueDate, subject])
   @@index([writerId, updatedAt])
   @@map("homework")
@@ -126,5 +131,37 @@ model oAuthAttempt {
 
   @@index([expiresAt])
   @@map("oauth_attempts")
+  @@schema("balnotes")
+}
+
+model Class {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  writers         HomeworkWriter[]
+  homework        Homework[]
+  representatives ClassRepresentative[]
+
+  @@index([isDefault])
+  @@map("classes")
+  @@schema("balnotes")
+}
+
+model ClassRepresentative {
+  id        String   @id @default(cuid())
+  classId   String
+  class     Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  email     String
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([classId, email])
+  @@index([email])
+  @@map("class_representatives")
   @@schema("balnotes")
 }

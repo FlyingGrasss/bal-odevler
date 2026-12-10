@@ -21,7 +21,7 @@ Bornova Anadolu Lisesi öğrencileri için ödev takip uygulaması. Next.js App 
 
 ## Veritabanı
 
-Uygulama, BAL Notes ile aynı fiziksel Supabase veritabanındaki `balnotes` şemasındaki ödev tablolarını kullanır (`homework`, `homework_writers`, `homework_writer_sessions`, `homework_login_rate_limits`) ve yönetici kimliği için `balnotes_profile_info` tablosunu okur.
+Uygulama, BAL Notes ile aynı fiziksel Supabase veritabanındaki `balnotes` şemasındaki ödev tablolarını kullanır (`classes`, `class_representatives`, `homework`, `homework_writers`, `homework_writer_sessions`, `homework_login_rate_limits`) ve yönetici kimliği için `balnotes_profile_info` tablosunu okur. Varsayılan sınıf 11/C'dir; mevcut yazarlar ve ödevler `20261210120000_classes_and_remove_not_done` migration'ında bu sınıfa bağlanmıştır.
 
 `prisma/migrations/20261005120000_baseline` tabloların mevcut durumunu yansıtır. Tablolar zaten oluşturulduğu için migration'ı uygulanmış olarak işaretleyin:
 
@@ -29,10 +29,10 @@ Uygulama, BAL Notes ile aynı fiziksel Supabase veritabanındaki `balnotes` şem
 pnpm prisma migrate resolve --applied 20261005120000_baseline
 ```
 
-Yeni migration'lar için:
+Yeni migration'lar için, paylaşılan veritabanında `migrate dev` drift algılayıp reset önerebilir; **reset çalıştırmayın**. Migration SQL'ini oluşturup inceleyin, ardından `prisma migrate deploy` veya `prisma migrate resolve --applied` kullanın:
 
 ```bash
-pnpm prisma migrate dev --name <aciklama>
+pnpm prisma migrate deploy
 ```
 
 `DATABASE_URL` port 6543 transaction pooler olmalıdır. `DIRECT_URL`, migration geçmişini ayırmak için port 5432 ve `?schema=balnotes` kullanmalıdır.
@@ -41,11 +41,12 @@ pnpm prisma migrate dev --name <aciklama>
 
 - Öğrenciler güncel ve geçmiş ödevleri giriş yapmadan okur.
 - Ana sayfadaki aylık takvim ödevleri teslim günlerine göre gösterir; bugün vurgulanır, bir güne tıklanınca o günün ödevleri listelenir. Aylar arasında gezinilebilir.
-- Ödev eklerken teslim günü takvimden seçilir; 11-C ders programındaki günler seçilen derse göre işaretlenir (`lib/schedule.ts`).
-- Her kartın solundaki kutu ile ödev "tamamlandı" olarak işaretlenir; işaretlenen ödev yerinde daralır ve daha az yer kaplama şekilde gösterilir. İşaretler `bal-odevler-tamamlanan` çerezinde saklanır; sunucu bu çerezi okuyup kartları ilk boyamada zaten daralmış halde ürettiği için sayfa yüklendiğinde düzen kaymaz. Çerez dolmaya yakınsa en eski işaretler atılır.
-- "Tamamlananları gizle" düğmesi işaretlenen ödevleri gizler.
-- Öğretmen ve akıllı tahta yazarları QR anahtarıyla `/login` üzerinden giriş yapar ve `/panel` üzerinden ödev paylaşır.
-- Yöneticiler BAL ID ile giriş yapar ve `/admin` üzerinden yazar hesapları ile ödevleri yönetir.
+- Ödev eklerken teslim günü takvimden seçilir; 11-C ders programındaki günler seçilen derse göre işaretlenir (`lib/schedule.ts`). Başka sınıfların programı da aynı dosyaya eklenir.
+- Varsayılan sınıf 11/C ana sayfada açılır. Ek sınıflar `/sinif/[slug]` adresinde yayınlanır ve sınıf seçiciyle geçilir.
+- Öğretmen ve akıllı tahta yazarları bir sınıfa bağlıdır; QR anahtarıyla `/login` üzerinden giriş yapar ve `/panel` üzerinden ödev paylaşır.
+- Sınıf temsilcileri BAL ID e-postasıyla sınıfa atanır ve `/admin` içinde yalnızca kendi sınıflarının ödevlerini yönetir.
+- Genel yöneticiler (`ADMIN_EMAILS`) sınıfları, temsilcileri, yazarları ve tüm ödevleri yönetir.
+- Tamamlandı işaretleme ve "ödevi yapmayanlar" alanı kaldırıldı; uygulama yalnızca neyin ne zaman teslim edileceğini gösterir.
 
 ## BAL ID OAuth kurulumu
 
@@ -59,7 +60,7 @@ Yönetici girişi BAL ID üzerinden authorization code + PKCE akışıyla yapıl
 ### Yönetici oturumu
 
 - Çerez `bal_odevler_session` adıyla gönderilir; `HttpOnly`, production'da `Secure`, `SameSite=Lax`, `Path=/` ve 1 yıl (365 gün) ömürlüdür.
-- Değer, `AUTH_SECRET` ile HMAC-SHA256 imzalanmış sürümlü bir tokendir ve `{ sub, exp }` taşır. Her kimlik doğrulanmış istekte imza yerelde doğrulanır; kullanıcı `sub` ile veritabanından yüklenir ve `BANNED` hesaplar reddedilir. Yöneticilik, veritabanındaki e-posta ile `ADMIN_EMAILS` karşılaştırılarak her istekte yeniden hesaplanır.
+- Değer, `AUTH_SECRET` ile HMAC-SHA256 imzalanmış sürümlü bir tokendir ve `{ sub, exp }` taşır. Her kimlik doğrulanmış istekte imza yerelde doğrulanır; kullanıcı `sub` ile veritabanından yüklenir ve `BANNED` hesaplar reddedilir. Genel yöneticilik `ADMIN_EMAILS` ile, sınıf temsilciliği ise `class_representatives` tablosundaki e-posta ve sınıf eşleşmesiyle her istekte yeniden hesaplanır.
 - Çıkış `POST /auth/cikis` ile yapılır; 303 döner ve çerezi siler. `GET /auth/cikis` 405 döner. Çıkış yalnızca tarayıcıdaki çerezi siler; kopyalanmış bir token 1 yıllık ömrü dolana veya `AUTH_SECRET` döndürülene kadar geçerli kalır. Sunucu tarafında oturum deposu yoktur. `BANNED` kullanıcılar hemen reddedilir çünkü `getCurrentUser` durumu her istekte veritabanından yeniden okur.
 - `AUTH_SECRET` aynı zamanda OAuth state'ini ve yazar anahtarı hash'lerini imzalar. Rotasyonu tüm yönetici oturumlarını ve tüm yazar QR anahtarlarını geçersiz kılar.
 
@@ -85,12 +86,11 @@ alsın ve hiçbir düzen kaymasın.
   `instant = false` kullanmaz. Anonim `/admin` istekleri `proxy.ts` tarafından render başlamadan
   gerçek bir 307 ile yönlendirilir; sayfa ve server action'lar yetkilendirmenin asıl sınırıdır.
 - Yönetici verisi `getHomeworkAdminData` içinde istek bazında render edilir; fonksiyon kendi
-  içinde `requireAdmin()` uygular ve `"use cache"` kullanmaz. Yalnızca herkese açık ödev verisi
-  `getPublicHomework` içinde `homework` etiketiyle önbelleğe alınır. Mutasyonlar `updateTag` ile
-  bu etiketi geçersiz kılar, böylece `/` bir sonraki istekte güncel veriyi görür (çok örnekli
-  ortamlarda kısa bir gecikme olabilir). Kimlik doğrulanmış `/admin` yanıtı yönetici verisi
-  içerdiğinden CDN'de ortak önbelleğe alınmamalıdır.
-- Ana sayfa (`app/page.tsx`) tamamlanan ödev çerezini okuduğu için `export const instant = false`
-  ile engelleyici (blocking) rota olarak işaretlenmiştir. Böylece kartlar ilk HTML'de doğru
-  boyutta gelir. Ödev verisinin kendisi `getPublicHomework` içinde `"use cache"` ile önbelleğe alınır,
-  bu yüzden istek başına yalnızca çerez okuması ve önbellekten okuma yapılır.
+  içinde `requireAdminAccess()` uygular ve `"use cache"` kullanmaz. Genel yönetici tüm sınıfları,
+  sınıf temsilcisi yalnızca atandığı sınıfları görür. Yalnızca herkese açık ödev verisi
+  `getPublicHomework(classId)` içinde `homework` etiketiyle önbelleğe alınır. Mutasyonlar `updateTag`
+  ile bu etiketi geçersiz kılar; kimlik doğrulanmış `/admin` yanıtı CDN'de ortak önbelleğe alınmamalıdır.
+- Ana sayfa (`app/page.tsx`) ve `/sinif/[slug]` takvimdeki "bugün"ü istek gününde tutmak için
+  `connection()` kullanır ve `export const instant = false` ile engelleyici rotadır. Haftalık ders
+  programı verisi ve sınıf listesi `"use cache"` ile önbelleğe alınır; ödev verisi sınıf bazında
+  önbelleğe alınır.

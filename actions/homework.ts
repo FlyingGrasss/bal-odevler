@@ -4,7 +4,8 @@ import QRCode from "qrcode";
 import { revalidatePath, updateTag } from "next/cache";
 import { appUrl } from "@/lib/utils";
 import { db } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth";
+import { getRepresentativeClassIds, requireAdmin } from "@/lib/auth";
+import type { ActionResult } from "@/lib/action-result";
 import { firstZodError, homeworkInputSchema, homeworkWriterInputSchema, type HomeworkInput, type HomeworkWriterInput } from "@/lib/validation";
 import { createHomeworkToken, hashHomeworkToken } from "@/lib/homework-security";
 import { clearHomeworkLoginRateLimit, consumeHomeworkLoginAttempt, destroyHomeworkSession, establishHomeworkSession, getHomeworkAuth, getCurrentHomeworkWriter } from "@/lib/homework-auth";
@@ -12,10 +13,17 @@ import { dateOnlyToDate } from "@/lib/homework-display";
 import type { HomeworkSubjectValue } from "@/lib/homework-types";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 
-export type ActionResult<T = undefined> = { success: true; data: T } | { success: false; error: string };
+export type { ActionResult } from "@/lib/action-result";
 
 type CredentialData = {
-  writer: { id: string; name: string; kind: "TEACHER" | "SMART_BOARD"; fixedSubject: HomeworkSubjectValue | null };
+  writer: {
+    id: string;
+    name: string;
+    kind: "TEACHER" | "SMART_BOARD";
+    fixedSubject: HomeworkSubjectValue | null;
+    classId: string;
+    className: string;
+  };
   loginUrl: string;
   qrDataUrl: string;
 };
@@ -35,10 +43,32 @@ function refreshHomework() {
 
 async function canManageHomework(homeworkId: string) {
   const auth = await getHomeworkAuth();
-  if (!auth.writer && !auth.isAdmin) return null;
-  const homework = await db.homework.findUnique({ where: { id: homeworkId }, select: { id: true, writerId: true } });
-  if (!homework || (!auth.isAdmin && homework.writerId !== auth.writer?.id)) return null;
-  return { auth, homework };
+  const homework = await db.homework.findUnique({
+    where: { id: homeworkId },
+    select: {
+      id: true,
+      classId: true,
+      writerId: true,
+      writer: { select: { kind: true, fixedSubject: true } },
+    },
+  });
+  if (!homework) return null;
+  if (auth.isAdmin) return { auth, homework };
+  if (auth.writer && homework.writerId === auth.writer.id) return { auth, homework };
+  if (auth.user) {
+    const representative = await db.classRepresentative.findFirst({
+      where: { classId: homework.classId, email: auth.user.email },
+      select: { id: true },
+    });
+    if (representative) return { auth, homework };
+  }
+  return null;
+}
+
+function teacherSubjectError(writer: { kind: "TEACHER" | "SMART_BOARD"; fixedSubject: HomeworkSubjectValue | null }, subject: HomeworkSubjectValue) {
+  return writer.kind === "TEACHER" && writer.fixedSubject !== subject
+    ? "Bu yazar yalnızca kendi dersi için ödev paylaşabilir."
+    : null;
 }
 
 export async function loginHomeworkWriter(rawKey: string): Promise<ActionResult<{ writerId: string }>> {
@@ -48,7 +78,7 @@ export async function loginHomeworkWriter(rawKey: string): Promise<ActionResult<
   if (key.length < 20 || key.length > 200) return { success: false, error: "Giriş anahtarı geçersiz." };
   const writer = await db.homeworkWriter.findFirst({
     where: { keyHash: hashHomeworkToken(key) },
-    select: { id: true, name: true, kind: true, fixedSubject: true, isActive: true },
+    select: { id: true, isActive: true },
   });
   if (!writer || !writer.isActive) return { success: false, error: "Giriş anahtarı geçersiz." };
   const sessionToken = createHomeworkToken();
@@ -68,36 +98,65 @@ export async function logoutHomeworkWriter(): Promise<ActionResult> {
 
 export async function createHomework(rawInput: HomeworkInput & { writerId?: string }): Promise<ActionResult<{ homeworkId: string }>> {
   const auth = await getHomeworkAuth();
-  if (!auth.writer && !auth.isAdmin) return { success: false, error: "Ödev paylaşmak için yazar veya yönetici girişi yapın." };
+  if (!auth.writer && !auth.user) return { success: false, error: "Ödev paylaşmak için yazar veya sınıf temsilcisi girişi yapın." };
   const parsed = homeworkInputSchema.safeParse(rawInput);
   if (!parsed.success) return { success: false, error: firstZodError(parsed.error) };
 
-  let targetWriterId = auth.writer?.id;
-  if (auth.isAdmin) {
-    if (rawInput.writerId) {
-      targetWriterId = rawInput.writerId;
-    } else if (!targetWriterId) {
-      const defaultWriter = await db.homeworkWriter.findFirst({ where: { isActive: true }, orderBy: { createdAt: "asc" } });
-      if (!defaultWriter) return { success: false, error: "Ödev eklemeden önce en az bir yazar hesabı oluşturun." };
-      targetWriterId = defaultWriter.id;
+  let allowedClassIds: string[] | null = null;
+  if (!auth.isAdmin) {
+    if (auth.writer) {
+      allowedClassIds = [auth.writer.classId];
+    } else if (auth.user) {
+      allowedClassIds = await getRepresentativeClassIds(auth.user.email);
+      if (!allowedClassIds.length) return { success: false, error: "Bu sınıfta ödev paylaşma yetkiniz yok." };
     }
   }
 
-  if (auth.writer && !auth.isAdmin && auth.writer.kind === "TEACHER" && auth.writer.fixedSubject !== parsed.data.subject) {
-    return { success: false, error: "Bu yazar yalnızca kendi dersi için ödev paylaşabilir." };
+  let targetWriter: {
+    id: string;
+    classId: string;
+    kind: "TEACHER" | "SMART_BOARD";
+    fixedSubject: HomeworkSubjectValue | null;
+    isActive: boolean;
+  } | null = null;
+
+  if (auth.writer) {
+    targetWriter = await db.homeworkWriter.findUnique({
+      where: { id: auth.writer.id },
+      select: { id: true, classId: true, kind: true, fixedSubject: true, isActive: true },
+    });
+  } else if (rawInput.writerId) {
+    targetWriter = await db.homeworkWriter.findUnique({
+      where: { id: rawInput.writerId },
+      select: { id: true, classId: true, kind: true, fixedSubject: true, isActive: true },
+    });
+  } else {
+    targetWriter = await db.homeworkWriter.findFirst({
+      where: {
+        isActive: true,
+        ...(allowedClassIds ? { classId: { in: allowedClassIds } } : {}),
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, classId: true, kind: true, fixedSubject: true, isActive: true },
+    });
   }
 
-  if (!targetWriterId) {
-    return { success: false, error: "Yazar bulunamadı." };
+  if (!targetWriter || !targetWriter.isActive) {
+    return { success: false, error: "Ödev eklemeden önce bu sınıfta aktif bir yazar hesabı oluşturun." };
   }
+  if (allowedClassIds && !allowedClassIds.includes(targetWriter.classId)) {
+    return { success: false, error: "Bu sınıfta ödev paylaşma yetkiniz yok." };
+  }
+  const subjectError = teacherSubjectError(targetWriter, parsed.data.subject);
+  if (subjectError) return { success: false, error: subjectError };
 
   const homework = await db.homework.create({
     data: {
-      writerId: targetWriterId,
+      classId: targetWriter.classId,
+      writerId: targetWriter.id,
       subject: parsed.data.subject,
       title: parsed.data.title,
       description: parsed.data.description || null,
-      notDoneStudents: parsed.data.notDoneStudents || null,
       dueText: parsed.data.dueText,
       dueDate: dateOnlyToDate(parsed.data.dueDate),
       isPast: parsed.data.isPast,
@@ -113,30 +172,44 @@ export async function updateHomework(homeworkId: string, rawInput: HomeworkInput
   if (!managed) return { success: false, error: "Bu ödevi düzenleme yetkiniz yok." };
   const parsed = homeworkInputSchema.safeParse(rawInput);
   if (!parsed.success) return { success: false, error: firstZodError(parsed.error) };
-  if (managed.auth.writer && !managed.auth.isAdmin && managed.auth.writer.kind === "TEACHER" && managed.auth.writer.fixedSubject !== parsed.data.subject) {
-    return { success: false, error: "Bu yazar yalnızca kendi dersi için ödev paylaşabilir." };
-  }
 
-  let targetWriterId: string | undefined = undefined;
-  if (managed.auth.isAdmin && rawInput.writerId) {
+  const { auth, homework } = managed;
+  let targetWriterId = homework.writerId;
+  let targetClassId = homework.classId;
+  let targetWriterKind = homework.writer.kind;
+  let targetWriterSubject = homework.writer.fixedSubject;
+
+  if (rawInput.writerId && rawInput.writerId !== homework.writerId && !auth.writer) {
     const targetWriter = await db.homeworkWriter.findUnique({
       where: { id: rawInput.writerId },
-      select: { id: true },
+      select: { id: true, classId: true, kind: true, fixedSubject: true, isActive: true },
     });
-    if (!targetWriter) {
+    if (!targetWriter || !targetWriter.isActive) {
       return { success: false, error: "Seçilen yazar bulunamadı." };
     }
+    if (!auth.isAdmin && auth.user) {
+      const classIds = await getRepresentativeClassIds(auth.user.email);
+      if (!classIds.includes(targetWriter.classId)) {
+        return { success: false, error: "Bu sınıfta ödev düzenleme yetkiniz yok." };
+      }
+    }
     targetWriterId = targetWriter.id;
+    targetClassId = targetWriter.classId;
+    targetWriterKind = targetWriter.kind;
+    targetWriterSubject = targetWriter.fixedSubject;
   }
+
+  const subjectError = teacherSubjectError({ kind: targetWriterKind, fixedSubject: targetWriterSubject }, parsed.data.subject);
+  if (subjectError) return { success: false, error: subjectError };
 
   await db.homework.update({
     where: { id: homeworkId },
     data: {
-      ...(targetWriterId ? { writerId: targetWriterId } : {}),
+      classId: targetClassId,
+      writerId: targetWriterId,
       subject: parsed.data.subject,
       title: parsed.data.title,
       description: parsed.data.description || null,
-      notDoneStudents: parsed.data.notDoneStudents || null,
       dueText: parsed.data.dueText,
       dueDate: dateOnlyToDate(parsed.data.dueDate),
       isPast: parsed.data.isPast,
@@ -169,19 +242,37 @@ export async function createHomeworkWriter(rawInput: HomeworkWriterInput): Promi
   await requireAdmin();
   const parsed = homeworkWriterInputSchema.safeParse(rawInput);
   if (!parsed.success) return { success: false, error: firstZodError(parsed.error) };
+  const classRow = await db.class.findUnique({ where: { id: parsed.data.classId }, select: { id: true, name: true } });
+  if (!classRow) return { success: false, error: "Sınıf bulunamadı." };
   const rawKey = createHomeworkToken();
   const writer = await db.homeworkWriter.create({
-    data: { name: parsed.data.name, kind: parsed.data.kind, fixedSubject: parsed.data.fixedSubject || null, keyHash: hashHomeworkToken(rawKey) },
-    select: { id: true, name: true, kind: true, fixedSubject: true, isActive: true },
+    data: {
+      classId: classRow.id,
+      name: parsed.data.name,
+      kind: parsed.data.kind,
+      fixedSubject: parsed.data.fixedSubject || null,
+      keyHash: hashHomeworkToken(rawKey),
+    },
+    select: { id: true, name: true, kind: true, fixedSubject: true },
   });
   refreshHomework();
-  return { success: true, data: await writerCredential(rawKey, writer) };
+  return {
+    success: true,
+    data: await writerCredential(rawKey, {
+      ...writer,
+      classId: classRow.id,
+      className: classRow.name,
+    }),
+  };
 }
 
 export async function updateHomeworkWriter(writerId: string, rawInput: HomeworkWriterInput): Promise<ActionResult> {
   await requireAdmin();
   const parsed = homeworkWriterInputSchema.safeParse(rawInput);
   if (!parsed.success) return { success: false, error: firstZodError(parsed.error) };
+  const existing = await db.homeworkWriter.findUnique({ where: { id: writerId }, select: { classId: true } });
+  if (!existing) return { success: false, error: "Yazar bulunamadı." };
+  if (existing.classId !== parsed.data.classId) return { success: false, error: "Yazarın sınıfı değiştirilemez." };
   const result = await db.homeworkWriter.updateMany({
     where: { id: writerId },
     data: { name: parsed.data.name, kind: parsed.data.kind, fixedSubject: parsed.data.fixedSubject || null },
@@ -194,14 +285,27 @@ export async function updateHomeworkWriter(writerId: string, rawInput: HomeworkW
 export async function rotateHomeworkWriterKey(writerId: string): Promise<ActionResult<CredentialData>> {
   await requireAdmin();
   const rawKey = createHomeworkToken();
-  const writer = await db.homeworkWriter.findUnique({ where: { id: writerId }, select: { id: true, name: true, kind: true, fixedSubject: true, isActive: true } });
+  const writer = await db.homeworkWriter.findUnique({
+    where: { id: writerId },
+    select: { id: true, name: true, kind: true, fixedSubject: true, class: { select: { id: true, name: true } } },
+  });
   if (!writer) return { success: false, error: "Yazar bulunamadı." };
   await db.$transaction([
     db.homeworkWriter.update({ where: { id: writerId }, data: { keyHash: hashHomeworkToken(rawKey) } }),
     db.homeworkWriterSession.deleteMany({ where: { writerId } }),
   ]);
   refreshHomework();
-  return { success: true, data: await writerCredential(rawKey, writer) };
+  return {
+    success: true,
+    data: await writerCredential(rawKey, {
+      id: writer.id,
+      name: writer.name,
+      kind: writer.kind,
+      fixedSubject: writer.fixedSubject,
+      classId: writer.class.id,
+      className: writer.class.name,
+    }),
+  };
 }
 
 export async function setHomeworkWriterActive(writerId: string, isActive: boolean): Promise<ActionResult> {

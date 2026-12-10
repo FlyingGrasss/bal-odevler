@@ -29,7 +29,7 @@ export function SiteHeader() {
 
 async function AdminLink() {
   const user = await getCurrentUser();
-  if (!user?.isAdmin) return null;
+  if (!user?.isAdmin && !user?.isRepresentative) return null;
   return (
     <Link href="/admin" aria-label="Yönetim" className="grid size-9 shrink-0 place-items-center rounded-full bg-gray-100 text-gray-500 transition hover:bg-gray-200 hover:text-bal">
       <Shield size={17} />

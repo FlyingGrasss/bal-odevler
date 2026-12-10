@@ -1,12 +1,13 @@
 "use client";
 
-import { Atom, BookHeart, BookOpen, Brain, CalendarDays, Calculator, FlaskConical, Globe2, Landmark, Leaf, Pencil, Plus, Trash2, Users, type LucideIcon } from "lucide-react";
+import { Atom, BookHeart, BookOpen, Brain, CalendarDays, Calculator, CheckSquare, EyeOff, FlaskConical, Globe2, Landmark, Leaf, Pencil, Plus, Square, Trash2, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createHomework, deleteHomework, logoutHomeworkWriter, setHomeworkPast, updateHomework } from "@/actions/homework";
-import { HOMEWORK_SUBJECT_LABELS, HOMEWORK_SUBJECT_OPTIONS } from "@/lib/constants";
+import { COMPLETED_HOMEWORK_COOKIE, COMPLETED_HOMEWORK_COOKIE_MAX_AGE, HOMEWORK_SUBJECT_LABELS, HOMEWORK_SUBJECT_OPTIONS } from "@/lib/constants";
+import { encodeCompletedIds, toggleCompletedId } from "@/lib/homework-completed";
 import { formatDateOnly, formatLongDateOnly, getHomeworkDateStatus } from "@/lib/homework-display";
 import type { HomeworkClassView, HomeworkDto, HomeworkSubjectValue, HomeworkWriterView } from "@/lib/homework-types";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,44 @@ const SUBJECT_ICONS: Record<HomeworkSubjectValue, LucideIcon> = {
   COGRAFYA: Globe2,
   DIN_KULTURU: BookHeart,
 };
+
+const LEGACY_COMPLETED_STORAGE_KEY = "bal-odevler-tamamlanan";
+
+function writeCompletedCookie(ids: readonly string[]) {
+  try {
+    document.cookie = `${COMPLETED_HOMEWORK_COOKIE}=${encodeCompletedIds(ids)}; path=/; max-age=${COMPLETED_HOMEWORK_COOKIE_MAX_AGE}; samesite=lax`;
+  } catch {
+    // Cookies unavailable (private mode, blocked storage): the checkbox still
+    // toggles for the session, it just will not survive a reload.
+  }
+}
+
+/**
+ * Moves marks that predate the cookie store into the cookie, once per browser.
+ * Without this those students would see every card expanded for one load, the
+ * one layout shift this page used to have. Re-running is harmless because the
+ * legacy key is cleared as soon as its value has been read successfully.
+ */
+function useLegacyCompletedMigration(serverCompletedIds: readonly string[], adopt: (ids: string[]) => void) {
+  useEffect(() => {
+    try {
+      const legacy = window.localStorage.getItem(LEGACY_COMPLETED_STORAGE_KEY);
+      if (!legacy) return;
+      const parsed: unknown = JSON.parse(legacy);
+      if (!Array.isArray(parsed)) return;
+      const legacyIds = parsed.filter((id): id is string => typeof id === "string");
+      // Clear the key only once the value has been understood, so a malformed
+      // value is retried on the next visit rather than silently discarded.
+      window.localStorage.removeItem(LEGACY_COMPLETED_STORAGE_KEY);
+      if (!legacyIds.length) return;
+      const merged = Array.from(new Set([...serverCompletedIds, ...legacyIds]));
+      adopt(merged);
+      writeCompletedCookie(merged);
+    } catch {
+      // Legacy marks are a convenience; losing them is not worth interrupting for.
+    }
+  }, [serverCompletedIds, adopt]);
+}
 
 function ClassSwitcher({ classes, currentClass }: { classes: HomeworkClassView[]; currentClass: HomeworkClassView }) {
   if (classes.length <= 1) return null;
@@ -48,9 +87,24 @@ function ClassSwitcher({ classes, currentClass }: { classes: HomeworkClassView[]
   );
 }
 
-export function HomeworkPublicPage({ homework, today, currentClass, classes }: { homework: HomeworkDto[]; today: string; currentClass: HomeworkClassView; classes: HomeworkClassView[] }) {
+export function HomeworkPublicPage({ homework, initialCompletedIds, today, currentClass, classes }: { homework: HomeworkDto[]; initialCompletedIds: string[]; today: string; currentClass: HomeworkClassView; classes: HomeworkClassView[] }) {
   const [showPast, setShowPast] = useState(false);
+  const [hideCompleted, setHideCompleted] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [markedIds, setMarkedIds] = useState(initialCompletedIds);
+
+  useLegacyCompletedMigration(initialCompletedIds, setMarkedIds);
+
+  const completedSet = useMemo(() => new Set(markedIds), [markedIds]);
+
+  const toggleCompleted = useCallback(
+    (id: string) => {
+      const next = toggleCompletedId(markedIds, id);
+      writeCompletedCookie(next);
+      setMarkedIds(next);
+    },
+    [markedIds]
+  );
 
   const activeHomework = useMemo(
     () => homework.filter((item) => !item.isPast),
@@ -63,9 +117,16 @@ export function HomeworkPublicPage({ homework, today, currentClass, classes }: {
   );
 
   const sourceItems = showPast ? pastHomework : activeHomework;
-  const visibleItems = selectedDate
-    ? sourceItems.filter((item) => item.dueDate === selectedDate)
+  const completedCount = useMemo(
+    () => sourceItems.filter((item) => completedSet.has(item.id)).length,
+    [sourceItems, completedSet]
+  );
+  const displayedItems = hideCompleted
+    ? sourceItems.filter((item) => !completedSet.has(item.id))
     : sourceItems;
+  const visibleItems = selectedDate
+    ? displayedItems.filter((item) => item.dueDate === selectedDate)
+    : displayedItems;
   const sectionTitle = selectedDate
     ? `${formatLongDateOnly(selectedDate)} ödevleri`
     : showPast
@@ -85,6 +146,17 @@ export function HomeworkPublicPage({ homework, today, currentClass, classes }: {
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-auto">
+          {completedCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => setHideCompleted((value) => !value)}
+              aria-pressed={hideCompleted}
+              className={`flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-black transition ${hideCompleted ? "border-bal bg-bal text-white" : "border-line bg-paper-deep text-muted hover:text-ink"}`}
+            >
+              <EyeOff size={14} />
+              {hideCompleted ? "Tamamlananları göster" : `Tamamlananları gizle (${completedCount})`}
+            </button>
+          ) : null}
           <div className="flex rounded-xl border border-line bg-paper-deep p-1 text-xs font-black">
             <button
               type="button"
@@ -115,6 +187,8 @@ export function HomeworkPublicPage({ homework, today, currentClass, classes }: {
         today={today}
         selectedDate={selectedDate}
         onSelectDate={setSelectedDate}
+        completedSet={completedSet}
+        hideCompleted={hideCompleted}
       />
 
       <section aria-labelledby="odev-listesi-baslik" className="space-y-4">
@@ -138,7 +212,12 @@ export function HomeworkPublicPage({ homework, today, currentClass, classes }: {
         <div id="odev-listesi" className="grid gap-4">
           {visibleItems.length ? (
             visibleItems.map((item) => (
-              <HomeworkCard key={item.id} item={item} />
+              <HomeworkCard
+                key={item.id}
+                item={item}
+                completed={completedSet.has(item.id)}
+                onToggleComplete={() => toggleCompleted(item.id)}
+              />
             ))
           ) : (
             <div className="paper-card p-8 text-center text-sm text-muted">
@@ -232,16 +311,54 @@ function homeworkDueLabel(item: HomeworkDto) {
   return item.dueText || "Tarih belirtilmedi";
 }
 
-function HomeworkCard({ item, manage = false, onEdit, onDelete, onTogglePast }: { item: HomeworkDto; manage?: boolean; onEdit?: () => void; onDelete?: () => void; onTogglePast?: (item: HomeworkDto) => void }) {
+function HomeworkCard({ item, manage = false, completed = false, onToggleComplete, onEdit, onDelete, onTogglePast }: { item: HomeworkDto; manage?: boolean; completed?: boolean; onToggleComplete?: () => void; onEdit?: () => void; onDelete?: () => void; onTogglePast?: (item: HomeworkDto) => void }) {
   const dateStatus = manage ? getHomeworkDateStatus(item.dueDate, item.isPast) : null;
   const statusLabel = dateStatus === "overdue" ? "Süresi geçti" : dateStatus === "today" ? "Bugün" : "Yaklaşıyor";
   const statusClass = dateStatus === "overdue" ? "bg-red-100 text-red-800" : dateStatus === "today" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800";
   const SubjectIcon = SUBJECT_ICONS[item.subject];
 
+  if (completed) {
+    // Two rows instead of one: a single row cannot hold the checkbox, subject
+    // and an arbitrarily long due text inside a 320px viewport.
+    return (
+      <div className="paper-card w-full max-w-full overflow-hidden p-3 opacity-75">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={onToggleComplete}
+            aria-pressed="true"
+            aria-label="Tamamlanmadı olarak işaretle"
+            className="grid size-8 shrink-0 place-items-center rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
+          >
+            <CheckSquare size={16} />
+          </button>
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-bal-soft text-bal"><SubjectIcon size={15} /></span>
+          <span className="min-w-0 truncate text-xs font-black text-muted">{HOMEWORK_SUBJECT_LABELS[item.subject]}</span>
+          <span className="ml-auto flex max-w-[45%] shrink-0 items-center gap-1.5 text-xs font-bold text-muted">
+            <CalendarDays size={14} aria-hidden="true" className="shrink-0" />
+            <span className="truncate">{homeworkDueLabel(item)}</span>
+          </span>
+        </div>
+        <p className="mt-1.5 min-w-0 truncate pl-10 text-sm font-bold text-muted line-through">{item.title}</p>
+      </div>
+    );
+  }
+
   return (
     <article className="paper-card flex w-full max-w-full flex-col p-5 transition-shadow hover:shadow-[0_16px_35px_rgb(16_24_40/10%)]">
       <div className="flex min-w-0 items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
+          {onToggleComplete ? (
+            <button
+              type="button"
+              onClick={onToggleComplete}
+              aria-pressed="false"
+              aria-label="Tamamlandı olarak işaretle"
+              className="grid size-8 shrink-0 place-items-center rounded-lg border border-line bg-white text-muted transition hover:border-bal hover:text-bal"
+            >
+              <Square size={16} />
+            </button>
+          ) : null}
           <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-bal-soft text-bal"><SubjectIcon size={21} /></span>
           <div className="min-w-0">
             <p className="break-words text-xl font-black leading-tight text-bal">{HOMEWORK_SUBJECT_LABELS[item.subject]}</p>

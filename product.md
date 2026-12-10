@@ -33,6 +33,7 @@ There was no single place to look. Not a motivation problem — a missing record
 - Lists homework with due dates, per class.
 - Lists exam topics under *senaryo*.
 - Calendar view: monthly, with per-day homework and day selection.
+- Students can mark homework completed; completed cards collapse and can be hidden.
 - Default class is 11/C; additional classes live under `/sinif/[slug]` and a class switcher appears when there is more than one.
 - Two ways in:
   - **Students:** BAL ID OAuth, same account as BAL Notes.
@@ -46,7 +47,7 @@ There was no single place to look. Not a motivation problem — a missing record
 
 - Not a grade tracker.
 - Not a chat or announcement feed.
-- Not a completion tracker. The completion checkbox and "who didn't do their homework" field were removed. The app is a record of what is due, not surveillance of who did it.
+- Not a "who did it" tracker. The completion checkbox is a personal checklist for the student; the "who didn't do their homework" field was removed. The app is a record of what is due, not surveillance of who did it.
 - Not multi-school, and not teacher analytics.
 - Not a scheduling or timetable app. The timetable is only used to suggest which weekdays a selected subject meets when picking a due date.
 
@@ -64,7 +65,7 @@ belong. Simplicity is the product, not a phase.
 
 ## Decisions
 
-- **Completion tracker:** removed. Existing not-done text is archived in the directory and no longer read.
+- **Completion tracker:** kept as a personal student checklist (cookie-based, collapsible cards, hide-completed filter). The "who didn't do their homework" field was removed; existing not-done text is archived in the directory and no longer read.
 - **Representatives:** BAL ID email assignment by a global admin. No separate invite flow; the email is the verification.
 - **Teachers:** only their own homework for their assigned class, editable by them.
 - **Classes:** one `Class` row per class, default 11/C; writers and homework carry a class id.

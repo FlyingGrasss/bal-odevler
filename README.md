@@ -46,7 +46,9 @@ pnpm prisma migrate deploy
 - Öğretmen ve akıllı tahta yazarları bir sınıfa bağlıdır; QR anahtarıyla `/login` üzerinden giriş yapar ve `/panel` üzerinden ödev paylaşır.
 - Sınıf temsilcileri BAL ID e-postasıyla sınıfa atanır ve `/admin` içinde yalnızca kendi sınıflarının ödevlerini yönetir.
 - Genel yöneticiler (`ADMIN_EMAILS`) sınıfları, temsilcileri, yazarları ve tüm ödevleri yönetir.
-- Tamamlandı işaretleme ve "ödevi yapmayanlar" alanı kaldırıldı; uygulama yalnızca neyin ne zaman teslim edileceğini gösterir.
+- Her kartın solundaki kutu ile ödev "tamamlandı" olarak işaretlenir; işaretlenen ödev yerinde daralır. İşaretler `bal-odevler-tamamlanan` çerezinde saklanır; sunucu bu çerezi okuyup kartları ilk boyamada daralmış halde ürettiği için düzen kaymaz.
+- "Tamamlananları gizle" düğmesi işaretlenen ödevleri listeden ve takvimden gizler.
+- "Ödevi yapmayanlar" alanı kaldırıldı; uygulama yalnızca neyin ne zaman teslim edileceğini gösterir.
 
 ## BAL ID OAuth kurulumu
 

@@ -46,6 +46,7 @@ pnpm prisma migrate resolve --applied 20261005120000_baseline
 11. Yeni sınıfa bir temsilci e-postası ekleyin; o hesapla giriş yapıldığında yalnızca kendi sınıfının ödevlerini görebildiğini doğrulayın.
 12. Kimlik doğrulanmış `/admin` yanıtının CDN'de yönetici verisiyle önbelleğe alınmadığını doğrulayın.
 13. Yönetici sayfası açılmazsa `/auth/bal-id?next=/admin` ile yeniden giriş yapın; e-posta normalizasyonu değiştiyse eski oturum yönetici sayılmaz.
+14. Öğrenci tarayıcısında bir ödevi tamamlandı olarak işaretleyin; kartın yerinde daraldığını, sayfa yenilendiğinde işaretin korunduğunu ve "Tamamlananları gizle" düğmesinin çalıştığını doğrulayın.
 
 `balnotes_profile_info.email` BAL Notes ile paylaşılır. İki uygulama da e-postayı ASCII `toLowerCase()` ile normalize etmelidir; aksi halde aynı kullanıcının e-postası dönüşümlü olarak farklı biçimlerde yazılabilir.
 

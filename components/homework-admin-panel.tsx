@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckSquare, Mail, Pencil, Plus, RefreshCw, ShieldOff, Square, Star, Trash2, UserPlus } from "lucide-react";
+import { Mail, Pencil, Plus, RefreshCw, ShieldOff, Star, Trash2, UserPlus } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -11,7 +11,6 @@ import {
   deleteHomework,
   deleteHomeworkWriter,
   rotateHomeworkWriterKey,
-  setHomeworkPast,
   setHomeworkWriterActive,
   updateHomework,
   updateHomeworkWriter,
@@ -24,6 +23,7 @@ import {
 } from "@/actions/classes";
 import { HOMEWORK_SUBJECT_LABELS, HOMEWORK_SUBJECT_OPTIONS } from "@/lib/constants";
 import { formatDateOnly, formatHomeworkDate } from "@/lib/homework-display";
+import { isPast } from "@/lib/homework-status";
 import type {
   AdminHomeworkDto,
   ClassRepresentativeView,
@@ -446,23 +446,13 @@ function HomeworkOversight({
     () => (classFilter === "all" ? homework : homework.filter((item) => item.classId === classFilter)),
     [homework, classFilter],
   );
-  const activeHomework = useMemo(() => classItems.filter((item) => !item.isPast), [classItems]);
+  const activeHomework = useMemo(() => classItems.filter((item) => !isPast(item.dueDate, today)), [classItems, today]);
   const pastHomework = useMemo(
-    () => classItems.filter((item) => item.isPast).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-    [classItems],
+    () => classItems.filter((item) => isPast(item.dueDate, today)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [classItems, today],
   );
   const displayedItems = showPast ? pastHomework : activeHomework;
   const firstClassId = classFilter === "all" ? classes[0]?.id : classFilter;
-
-  function togglePast(item: AdminHomeworkDto) {
-    startTransition(async () => {
-      const nextState = !item.isPast;
-      const result = await setHomeworkPast(item.id, nextState);
-      if (!result.success) { toast.error(result.error); return; }
-      toast.success(nextState ? "Ödev geçmişe taşındı." : "Ödev güncele taşındı.");
-      router.refresh();
-    });
-  }
 
   function remove() {
     if (!deleteItem) return;
@@ -480,7 +470,7 @@ function HomeworkOversight({
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-black">Ödev denetimi</h2>
-          <p className="mt-1 text-sm text-muted">Sınıf ödevlerini düzenleyin, geçmişe taşıyın veya yeni ödev ekleyin.</p>
+          <p className="mt-1 text-sm text-muted">Sınıf ödevlerini düzenleyin veya yeni ödev ekleyin. Teslim günü geçmiş ödevler otomatik olarak geçmişe ayrılır.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {classes.length > 1 ? (
@@ -498,28 +488,27 @@ function HomeworkOversight({
       </div>
 
       <div className="space-y-3">
-        {displayedItems.length ? displayedItems.map((item) => (
-          <article key={item.id} className="paper-card flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-bal-soft px-2.5 py-1 text-[10px] font-black uppercase text-bal">{HOMEWORK_SUBJECT_LABELS[item.subject]}</span>
-                <span className="rounded-full border border-line bg-white px-2 py-0.5 text-[10px] font-bold text-muted">{item.className}</span>
-                <span className="text-xs font-bold text-muted">Teslim: {item.dueDate ? `${formatDateOnly(item.dueDate)}${item.dueText ? ` · ${item.dueText}` : ""}` : item.dueText || "belirtilmedi"}</span>
-                {item.isPast ? <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-700">Geçmiş</span> : null}
+        {displayedItems.length ? displayedItems.map((item) => {
+          const past = isPast(item.dueDate, today);
+          return (
+            <article key={item.id} className="paper-card flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-bal-soft px-2.5 py-1 text-[10px] font-black uppercase text-bal">{HOMEWORK_SUBJECT_LABELS[item.subject]}</span>
+                  <span className="rounded-full border border-line bg-white px-2 py-0.5 text-[10px] font-bold text-muted">{item.className}</span>
+                  <span className="text-xs font-bold text-muted">Teslim: {item.dueDate ? `${formatDateOnly(item.dueDate)}${item.dueText ? ` · ${item.dueText}` : ""}` : item.dueText || "belirtilmedi"}</span>
+                  {past ? <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-700">Geçmiş</span> : null}
+                </div>
+                <h3 className="mt-2 font-black">{item.title}</h3>
+                <p className="mt-1 text-xs text-muted">{item.writer.name}</p>
               </div>
-              <h3 className="mt-2 font-black">{item.title}</h3>
-              <p className="mt-1 text-xs text-muted">{item.writer.name}</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => togglePast(item)} disabled={pending} className={item.isPast ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100" : ""}>
-                {item.isPast ? <CheckSquare size={14} /> : <Square size={14} />}
-                {item.isPast ? "Geçmişte" : "Geçmişe at"}
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setEditItem(item)}><Pencil size={14} /> Düzenle</Button>
-              <Button variant="danger" size="sm" onClick={() => setDeleteItem(item)}><Trash2 size={14} /> Sil</Button>
-            </div>
-          </article>
-        )) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => setEditItem(item)}><Pencil size={14} /> Düzenle</Button>
+                <Button variant="danger" size="sm" onClick={() => setDeleteItem(item)}><Trash2 size={14} /> Sil</Button>
+              </div>
+            </article>
+          );
+        }) : (
           <div className="rounded-2xl border border-dashed border-line p-6 text-sm text-muted">
             {showPast ? "Henüz geçmiş ödev yok." : "Henüz güncel ödev yok."}
           </div>
@@ -582,7 +571,6 @@ function AdminCreateHomeworkDialog({
       subject,
       dueText: String(data.get("dueText") || ""),
       dueDate: String(data.get("dueDate") || ""),
-      isPast: data.get("isPast") === "on",
       writerId,
     };
     startTransition(async () => {
@@ -628,12 +616,6 @@ function AdminCreateHomeworkDialog({
             <HomeworkDueDatePicker subject={subject} classSlug={selectedClass?.slug ?? ""} className={selectedClass?.name ?? ""} name="dueDate" today={today} />
           </div>
           <div><label className="label">Açıklama <span className="font-normal text-muted">(isteğe bağlı)</span></label><textarea className="field min-h-24" name="description" maxLength={2000} /></div>
-          <div>
-            <label className="inline-flex items-center gap-2 text-sm font-bold text-ink">
-              <input type="checkbox" name="isPast" className="size-4 rounded border-line text-bal focus:ring-bal" />
-              Geçmiş ödev olarak işaretle
-            </label>
-          </div>
           <Button type="submit" className="w-full" disabled={pending || !writerId}>Ödevi Yayınla</Button>
         </form>
       </DialogContent>
@@ -676,7 +658,6 @@ function AdminHomeworkEditDialog({
         subject,
         dueText: String(data.get("dueText") || ""),
         dueDate: String(data.get("dueDate") || ""),
-        isPast: data.get("isPast") === "on",
         writerId,
       });
       if (!result.success) { toast.error(result.error); return; }
@@ -716,12 +697,6 @@ function AdminHomeworkEditDialog({
             <HomeworkDueDatePicker subject={subject} classSlug={selectedWriter?.classSlug ?? item?.classSlug ?? ""} className={selectedWriter?.className ?? item?.className ?? ""} name="dueDate" defaultValue={item?.dueDate || ""} today={today} />
           </div>
           <div><label className="label">Açıklama <span className="font-normal text-muted">(isteğe bağlı)</span></label><textarea className="field min-h-24" name="description" defaultValue={item?.description || ""} maxLength={2000} /></div>
-          <div>
-            <label className="inline-flex items-center gap-2 text-sm font-bold text-ink">
-              <input type="checkbox" name="isPast" defaultChecked={item?.isPast || false} className="size-4 rounded border-line text-bal focus:ring-bal" />
-              Geçmiş ödev olarak işaretle
-            </label>
-          </div>
           <Button type="submit" className="w-full" disabled={pending}>Kaydet</Button>
         </form>
       </DialogContent>

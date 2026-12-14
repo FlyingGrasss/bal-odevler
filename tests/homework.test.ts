@@ -4,6 +4,7 @@ import { SESSION_COOKIE } from "../lib/constants";
 import { createSessionToken } from "../lib/session-token";
 import { homeworkInputSchema, homeworkWriterInputSchema } from "../lib/validation";
 import { dateOnlyToDate, formatHomeworkDate, getHomeworkDateStatus } from "../lib/homework-display";
+import { isPast } from "../lib/homework-status";
 import { COMPLETED_ID_LIMIT, encodeCompletedIds, parseCompletedIds, toggleCompletedId } from "../lib/homework-completed";
 import { createHomeworkToken, hashHomeworkToken, hashesMatch } from "../lib/homework-security";
 
@@ -77,6 +78,19 @@ describe("homework credential boundaries", () => {
     expect(getHomeworkDateStatus("2026-10-04", false, new Date("2026-10-04T12:00:00Z"))).toBe("today");
     expect(getHomeworkDateStatus("2026-10-05", false, new Date("2026-10-04T12:00:00Z"))).toBe("upcoming");
     expect(getHomeworkDateStatus("2026-10-05", true, new Date("2026-10-04T12:00:00Z"))).toBe("overdue");
+  });
+
+  it("treats a due date as past only after its Europe/Istanbul calendar day", () => {
+    const noonUtc = new Date("2026-12-14T12:00:00Z");
+    expect(isPast("2026-12-13", noonUtc)).toBe(true);
+    expect(isPast("2026-12-14", noonUtc)).toBe(false);
+    expect(isPast("2026-12-15", noonUtc)).toBe(false);
+    expect(isPast(null, noonUtc)).toBe(false);
+    expect(isPast(undefined, noonUtc)).toBe(false);
+    // 21:30 UTC on 13 Dec is 00:30 on 14 Dec in Istanbul; 20:30 UTC is still 13 Dec.
+    expect(isPast("2026-12-13", new Date("2026-12-13T21:30:00Z"))).toBe(true);
+    expect(isPast("2026-12-14", new Date("2026-12-13T21:30:00Z"))).toBe(false);
+    expect(isPast("2026-12-13", new Date("2026-12-13T20:30:00Z"))).toBe(false);
   });
 });
 

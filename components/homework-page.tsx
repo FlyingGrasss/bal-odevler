@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { createHomework, deleteHomework, logoutHomeworkWriter, setHomeworkPast, updateHomework } from "@/actions/homework";
+import { createHomework, deleteHomework, logoutHomeworkWriter, updateHomework } from "@/actions/homework";
 import { COMPLETED_HOMEWORK_COOKIE, COMPLETED_HOMEWORK_COOKIE_MAX_AGE, HOMEWORK_SUBJECT_LABELS, HOMEWORK_SUBJECT_OPTIONS } from "@/lib/constants";
 import { encodeCompletedIds, toggleCompletedId } from "@/lib/homework-completed";
 import { formatDateOnly, formatLongDateOnly, getHomeworkDateStatus } from "@/lib/homework-display";
+import { isPast } from "@/lib/homework-status";
 import type { HomeworkClassView, HomeworkDto, HomeworkSubjectValue, HomeworkWriterView } from "@/lib/homework-types";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
@@ -107,13 +108,13 @@ export function HomeworkPublicPage({ homework, initialCompletedIds, today, curre
   );
 
   const activeHomework = useMemo(
-    () => homework.filter((item) => !item.isPast),
-    [homework]
+    () => homework.filter((item) => !isPast(item.dueDate, today)),
+    [homework, today]
   );
 
   const pastHomework = useMemo(
-    () => homework.filter((item) => item.isPast).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-    [homework]
+    () => homework.filter((item) => isPast(item.dueDate, today)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [homework, today]
   );
 
   const sourceItems = showPast ? pastHomework : activeHomework;
@@ -215,6 +216,7 @@ export function HomeworkPublicPage({ homework, initialCompletedIds, today, curre
               <HomeworkCard
                 key={item.id}
                 item={item}
+                today={today}
                 completed={completedSet.has(item.id)}
                 onToggleComplete={() => toggleCompleted(item.id)}
               />
@@ -239,18 +241,8 @@ export function HomeworkWriterDashboard({ writer, homework, today }: { writer: H
   const [editItem, setEditItem] = useState<HomeworkDto | null>(null);
   const [deleteItem, setDeleteItem] = useState<HomeworkDto | null>(null);
   const [pending, startTransition] = useTransition();
-  const currentHomework = useMemo(() => homework.filter((item) => !item.isPast && (!item.dueDate || item.dueDate >= today)).sort((left, right) => (left.dueDate || "9999-12-31").localeCompare(right.dueDate || "9999-12-31")), [homework, today]);
-  const pastHomework = useMemo(() => homework.filter((item) => item.isPast || (item.dueDate && item.dueDate < today)).sort((left, right) => (right.dueDate || "").localeCompare(left.dueDate || "") || right.updatedAt.localeCompare(left.updatedAt)), [homework, today]);
-
-  function togglePast(item: HomeworkDto) {
-    startTransition(async () => {
-      const nextState = !item.isPast;
-      const result = await setHomeworkPast(item.id, nextState);
-      if (!result.success) { toast.error(result.error); return; }
-      toast.success(nextState ? "Ödev geçmişe taşındı." : "Ödev güncele taşındı.");
-      router.refresh();
-    });
-  }
+  const currentHomework = useMemo(() => homework.filter((item) => !isPast(item.dueDate, today)).sort((left, right) => (left.dueDate || "9999-12-31").localeCompare(right.dueDate || "9999-12-31")), [homework, today]);
+  const pastHomework = useMemo(() => homework.filter((item) => isPast(item.dueDate, today)).sort((left, right) => (right.dueDate || "").localeCompare(left.dueDate || "") || right.updatedAt.localeCompare(left.updatedAt)), [homework, today]);
 
   function remove() {
     if (!deleteItem) return;
@@ -291,8 +283,8 @@ export function HomeworkWriterDashboard({ writer, homework, today }: { writer: H
         </div>
       </section>
 
-      <HomeworkSection title="Güncel ödevler" description="Teslim tarihi en yakın olanlar üstte." items={currentHomework} onEdit={setEditItem} onDelete={setDeleteItem} onTogglePast={togglePast} empty="Güncel ödev yok." />
-      <HomeworkSection title="Geçmiş ödevler" description="Daha önce paylaştığın ödevler." items={pastHomework} onEdit={setEditItem} onDelete={setDeleteItem} onTogglePast={togglePast} empty="Henüz geçmiş ödev yok." />
+      <HomeworkSection title="Güncel ödevler" description="Teslim tarihi en yakın olanlar üstte." items={currentHomework} onEdit={setEditItem} onDelete={setDeleteItem} today={today} empty="Güncel ödev yok." />
+      <HomeworkSection title="Geçmiş ödevler" description="Teslim günü geçmiş ödevler otomatik olarak burada listelenir." items={pastHomework} onEdit={setEditItem} onDelete={setDeleteItem} today={today} empty="Henüz geçmiş ödev yok." />
 
       <HomeworkEditorDialog key={editItem?.id ?? "closed"} showTrigger={false} writer={writer} item={editItem} today={today} open={Boolean(editItem)} onOpenChange={(open) => !open && setEditItem(null)} onSaved={() => { setEditItem(null); router.refresh(); }} />
       <ConfirmDialog open={Boolean(deleteItem)} onOpenChange={(open) => !open && setDeleteItem(null)} title="Ödevi sil" description="Bu ödev herkese açık listeden kalıcı olarak kaldırılacak." confirmLabel="Ödevi Sil" pending={pending} onConfirm={remove} />
@@ -300,8 +292,8 @@ export function HomeworkWriterDashboard({ writer, homework, today }: { writer: H
   );
 }
 
-function HomeworkSection({ title, description, items, onEdit, onDelete, onTogglePast, empty }: { title: string; description: string; items: HomeworkDto[]; onEdit: (item: HomeworkDto) => void; onDelete: (item: HomeworkDto) => void; onTogglePast?: (item: HomeworkDto) => void; empty: string }) {
-  return <section><div className="mb-4"><h2 className="text-2xl font-black tracking-tight">{title}</h2><p className="mt-1 text-sm text-muted">{description}</p></div><div className="grid gap-4">{items.length ? items.map((item) => <HomeworkCard key={item.id} item={item} manage onEdit={() => onEdit(item)} onDelete={() => onDelete(item)} onTogglePast={onTogglePast} />) : <div className="rounded-2xl border border-dashed border-line p-6 text-sm text-muted">{empty}</div>}</div></section>;
+function HomeworkSection({ title, description, items, onEdit, onDelete, today, empty }: { title: string; description: string; items: HomeworkDto[]; onEdit: (item: HomeworkDto) => void; onDelete: (item: HomeworkDto) => void; today: string; empty: string }) {
+  return <section><div className="mb-4"><h2 className="text-2xl font-black tracking-tight">{title}</h2><p className="mt-1 text-sm text-muted">{description}</p></div><div className="grid gap-4">{items.length ? items.map((item) => <HomeworkCard key={item.id} item={item} today={today} manage onEdit={() => onEdit(item)} onDelete={() => onDelete(item)} />) : <div className="rounded-2xl border border-dashed border-line p-6 text-sm text-muted">{empty}</div>}</div></section>;
 }
 
 function homeworkDueLabel(item: HomeworkDto) {
@@ -311,8 +303,9 @@ function homeworkDueLabel(item: HomeworkDto) {
   return item.dueText || "Tarih belirtilmedi";
 }
 
-function HomeworkCard({ item, manage = false, completed = false, onToggleComplete, onEdit, onDelete, onTogglePast }: { item: HomeworkDto; manage?: boolean; completed?: boolean; onToggleComplete?: () => void; onEdit?: () => void; onDelete?: () => void; onTogglePast?: (item: HomeworkDto) => void }) {
-  const dateStatus = manage ? getHomeworkDateStatus(item.dueDate, item.isPast) : null;
+function HomeworkCard({ item, today, manage = false, completed = false, onToggleComplete, onEdit, onDelete }: { item: HomeworkDto; today: string; manage?: boolean; completed?: boolean; onToggleComplete?: () => void; onEdit?: () => void; onDelete?: () => void }) {
+  const past = isPast(item.dueDate, today);
+  const dateStatus = manage ? getHomeworkDateStatus(item.dueDate, past) : null;
   const statusLabel = dateStatus === "overdue" ? "Süresi geçti" : dateStatus === "today" ? "Bugün" : "Yaklaşıyor";
   const statusClass = dateStatus === "overdue" ? "bg-red-100 text-red-800" : dateStatus === "today" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800";
   const SubjectIcon = SUBJECT_ICONS[item.subject];
@@ -366,16 +359,6 @@ function HomeworkCard({ item, manage = false, completed = false, onToggleComplet
         </div>
         {manage ? (
           <div className="flex flex-wrap items-center gap-1">
-            {onTogglePast ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => onTogglePast(item)}
-                className={`text-xs ${item.isPast ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100" : ""}`}
-              >
-                {item.isPast ? "Geçmişte" : "Geçmişe at"}
-              </Button>
-            ) : null}
             <Button variant="ghost" size="icon" aria-label="Ödevi düzenle" onClick={onEdit}><Pencil size={15} /></Button>
             <Button variant="ghost" size="icon" aria-label="Ödevi sil" onClick={onDelete}><Trash2 size={15} /></Button>
           </div>
@@ -384,7 +367,7 @@ function HomeworkCard({ item, manage = false, completed = false, onToggleComplet
       <h2 className="mt-5 break-words text-lg font-black leading-snug">{item.title}</h2>
       {item.description ? <p className="mt-3 whitespace-pre-wrap break-words text-base leading-7 text-muted">{item.description}</p> : null}
       <div className="mt-auto flex min-w-0 flex-wrap items-center gap-3 pt-6 text-base">
-        {item.isPast ? (
+        {past && !manage ? (
           <span className="inline-flex rounded-full bg-stone-200 px-2.5 py-1 text-[10px] font-black uppercase text-stone-700">Geçmiş</span>
         ) : manage && dateStatus ? (
           <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-black uppercase ${statusClass}`}>{statusLabel}</span>
@@ -412,7 +395,6 @@ function HomeworkEditorDialog({ writer, item = null, today, open: controlledOpen
       subject,
       dueText: String(data.get("dueText") || ""),
       dueDate: String(data.get("dueDate") || ""),
-      isPast: data.get("isPast") === "on",
     };
     startTransition(async () => {
       const result = item ? await updateHomework(item.id, input) : await createHomework(input);
@@ -445,12 +427,6 @@ function HomeworkEditorDialog({ writer, item = null, today, open: controlledOpen
               <HomeworkDueDatePicker subject={subject} classSlug={writer.classSlug} className={writer.className} name="dueDate" defaultValue={item?.dueDate || ""} today={today} />
             </div>
             <div><label className="label">Açıklama <span className="font-normal text-muted">(isteğe bağlı)</span></label><textarea className="field min-h-28" name="description" defaultValue={item?.description || ""} maxLength={2000} /></div>
-            <div>
-              <label className="inline-flex items-center gap-2 text-sm font-bold text-ink">
-                <input type="checkbox" name="isPast" defaultChecked={item?.isPast || false} className="size-4 rounded border-line text-bal focus:ring-bal" />
-                Geçmiş ödev olarak işaretle
-              </label>
-            </div>
             <Button type="submit" className="w-full" disabled={pending}>Kaydet</Button>
           </form>
         </DialogContent>

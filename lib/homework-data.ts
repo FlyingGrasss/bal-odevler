@@ -6,6 +6,7 @@ import { CACHE_TAGS } from "@/lib/cache-tags";
 import { requireAdminAccess } from "@/lib/auth";
 import { getCurrentHomeworkWriter, type HomeworkWriterDto } from "@/lib/homework-auth";
 import { formatHomeworkDate } from "@/lib/homework-display";
+import { isPast } from "@/lib/homework-status";
 import type {
   AdminHomeworkDto,
   ClassRepresentativeView,
@@ -24,11 +25,11 @@ function toDateOnly(value: Date) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(value);
 }
 
-function sortHomeworkByDueDate<T extends { dueDate: string | null; isPast?: boolean; updatedAt: string }>(items: T[]) {
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
+function sortHomeworkByDueDate<T extends { dueDate: string | null; updatedAt: string }>(items: T[]) {
+  const now = new Date();
   return items.sort((left, right) => {
-    const leftPast = Boolean(left.isPast || (left.dueDate && left.dueDate < today));
-    const rightPast = Boolean(right.isPast || (right.dueDate && right.dueDate < today));
+    const leftPast = isPast(left.dueDate, now);
+    const rightPast = isPast(right.dueDate, now);
     if (leftPast !== rightPast) return leftPast ? 1 : -1;
     if (leftPast && rightPast) return (right.dueDate || "").localeCompare(left.dueDate || "") || right.updatedAt.localeCompare(left.updatedAt);
     if (left.dueDate === null && right.dueDate !== null) return 1;

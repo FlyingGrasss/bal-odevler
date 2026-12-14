@@ -1,3 +1,5 @@
+import { isPast, toIstanbulDateOnly } from "@/lib/homework-status";
+
 export function dateOnlyToDate(value: string) {
   if (!value) return null;
   // A date-only value must stay on the same calendar date when Postgres stores
@@ -73,12 +75,12 @@ export function formatHomeworkDate(value: Date | string) {
 
 export type HomeworkDateStatus = "overdue" | "today" | "upcoming";
 
-export function getHomeworkDateStatus(value: Date | string | null, isPast = false, now = new Date()): HomeworkDateStatus | null {
-  if (isPast) return "overdue";
+export function getHomeworkDateStatus(value: Date | string | null, markedPast = false, now = new Date()): HomeworkDateStatus | null {
+  if (markedPast) return "overdue";
   if (!value) return null;
-  const dueDate = typeof value === "string" ? value : new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(value);
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(now);
-  if (dueDate < today) return "overdue";
-  if (dueDate === today) return "today";
-  return "upcoming";
+  if (isPast(value, now)) return "overdue";
+  const dueDate = toIstanbulDateOnly(value);
+  const today = toIstanbulDateOnly(now);
+  if (!dueDate || !today) return null;
+  return dueDate === today ? "today" : "upcoming";
 }

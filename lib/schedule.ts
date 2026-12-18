@@ -2,7 +2,7 @@ import type { HomeworkSubjectValue } from "@/lib/homework-types";
 
 export const DEFAULT_CLASS_SLUG = "11-c";
 export const CLASS_SCHEDULE_UPDATED: Record<string, string> = {
-  "11-c": "23 Kasım 2026",
+  "11-c": "14 Aralık 2026",
 };
 
 export const WEEKDAY_NAMES = [
@@ -29,31 +29,31 @@ export type ScheduleSlot = {
 export const CLASS_SCHEDULES: Record<string, Record<HomeworkSubjectValue, readonly ScheduleSlot[]>> = {
   "11-c": {
     EDEBIYAT: [
-      { day: 3, periods: [1, 2] },
+      { day: 2, periods: [3, 4] },
       { day: 4, periods: [7, 8] },
       { day: 5, periods: [6] },
     ],
     MATEMATIK: [
-      { day: 1, periods: [5, 6] },
+      { day: 1, periods: [1, 2] },
       { day: 3, periods: [3, 4] },
-      { day: 4, periods: [1, 2] },
+      { day: 4, periods: [5, 6] },
     ],
     FIZIK: [
-      { day: 2, periods: [3, 4] },
-      { day: 5, periods: [3, 4] },
+      { day: 1, periods: [5, 6] },
+      { day: 3, periods: [5, 6] },
     ],
     KIMYA: [
-      { day: 3, periods: [5, 6] },
-      { day: 4, periods: [5, 6] },
+      { day: 4, periods: [3, 4] },
+      { day: 5, periods: [1, 2] },
     ],
     BIYOLOJI: [
       { day: 2, periods: [1, 2] },
-      { day: 4, periods: [3, 4] },
+      { day: 4, periods: [1, 2] },
     ],
-    FELSEFE: [{ day: 5, periods: [1, 2] }],
-    TARIH: [{ day: 2, periods: [5, 6] }],
+    FELSEFE: [{ day: 2, periods: [5, 6] }],
+    TARIH: [{ day: 3, periods: [1, 2] }],
     COGRAFYA: [],
-    DIN_KULTURU: [{ day: 1, periods: [1, 2, 3] }],
+    DIN_KULTURU: [{ day: 5, periods: [4, 5] }],
   },
 };
 
